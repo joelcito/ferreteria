@@ -37,6 +37,36 @@
                 </div>
 
                 <div class="card-body py-4">
+                    <div class="row g-4 mb-5">
+                        <form class="col-lg" action="{{ route('reporte.inventarioValorizado') }}">
+                            <label class="form-label" for="inventario_sucursal">Inventario valorizado</label>
+                            <div class="input-group">
+                                <select class="form-select" name="sucursal_id" id="inventario_sucursal">
+                                    <option value="">Todas las sucursales</option>
+                                    @foreach ($sucursales as $sucursal)
+                                        <option value="{{ $sucursal->id }}">{{ $sucursal->nombre }}</option>
+                                    @endforeach
+                                </select>
+                                <button class="btn btn-success">Excel</button>
+                            </div>
+                        </form>
+                        @rol(1)
+                            <form class="col-lg" action="{{ route('reporte.utilidades') }}">
+                                <div class="form-label">Utilidades por fecha</div>
+                                <div class="input-group">
+                                    <input type="date" class="form-control" name="desde" aria-label="Desde" value="{{ now()->startOfMonth()->toDateString() }}" required>
+                                    <input type="date" class="form-control" name="hasta" aria-label="Hasta" value="{{ now()->toDateString() }}" required>
+                                    <select class="form-select" name="sucursal_id" aria-label="Sucursal">
+                                        <option value="">Todas las sucursales</option>
+                                        @foreach ($sucursales as $sucursal)
+                                            <option value="{{ $sucursal->id }}">{{ $sucursal->nombre }}</option>
+                                        @endforeach
+                                    </select>
+                                    <button class="btn btn-success">Excel</button>
+                                </div>
+                            </form>
+                        @endrol
+                    </div>
                     <div class="col-md-12">
                         <div class="mb-5 hover-scroll-x">
                             <div class="d-grid">
@@ -121,30 +151,48 @@
                                 </form>
                             </div>
                             <div class="tab-pane fade show active" id="kt_tab_pane_2" role="tabpanel">
-                                <form method="POST" action="{{ route('reporte.generarKardex') }}" id="formularioKardex" target="_blank">
-                                    @csrf
-                                    <div class="row">
-                                        <div class="col-md-3">
-                                            <div class="fv-row mb-7">
-                                                <label class="fs-6 fw-semibold form-label mb-2 required">Producto</label>
-                                                <select data-control="select2" data-placeholder="Seleccione" data-dropdown-parent="#formularioKardex"
-                                                    class="form-select form-select-solid fw-bold" name="k_producto_id" id="k_producto_id">
-                                                    <option></option>
-                                                    {{-- <option value="TODOS">TODOS LOS PRODUCTOS</option> --}}
-                                                    @foreach ($prodSeries as $prod)
-                                                    <option value="{{ $prod->id }}">{{ $prod->numero_serie }} - {{ $prod->nombre }}</option>
-                                                    @endforeach
-                                                </select>
-                                                <div class="text-danger error-message" id="error-k_producto_id"></div>
-                                            </div>
+                                <form method="GET" action="{{ route('reporte.listado') }}#kardex" id="formularioKardex">
+                                    <div id="kardex" class="row g-3 align-items-end mb-4">
+                                        <div class="col-md-4">
+                                            <label for="k_producto_id">Producto</label>
+                                            <select data-control="select2" data-placeholder="Seleccione un producto" class="form-select"
+                                                id="k_producto_id" name="k_producto_id" required>
+                                                <option value=""></option>
+                                                @foreach ($productos as $prod)
+                                                    <option value="{{ $prod->id }}" @selected(request('k_producto_id') == $prod->id)>
+                                                        {{ $prod->codigo ?? $prod->numero_serie }} · {{ $prod->nombre }}
+                                                    </option>
+                                                @endforeach
+                                            </select>
                                         </div>
-                                    </div>
-                                    <div class="row">
-                                        <div class="col-md-3">
-                                            <button type="submit" class="btn btn-sm w-100 btn-success">Imprimir</button>
+                                        <label class="col-md-4">Sucursal
+                                            <select name="k_sucursal_id" class="form-select">
+                                                <option value="">Todas</option>
+                                                @foreach ($sucursales as $sucursal)
+                                                    <option value="{{ $sucursal->id }}" @selected(request('k_sucursal_id') == $sucursal->id)>{{ $sucursal->nombre }}</option>
+                                                @endforeach
+                                            </select>
+                                        </label>
+                                        <label class="col-md-2">Desde
+                                            <input type="date" name="k_desde" class="form-control" value="{{ request('k_desde') }}">
+                                        </label>
+                                        <label class="col-md-2">Hasta
+                                            <input type="date" name="k_hasta" class="form-control" value="{{ request('k_hasta') }}">
+                                        </label>
+                                        <div class="col-12 d-flex gap-2">
+                                            <button type="submit" class="btn btn-primary">Consultar movimientos</button>
+                                            <button type="submit" name="_token" value="{{ csrf_token() }}" formmethod="POST"
+                                                formaction="{{ route('reporte.generarKardex') }}" formtarget="_blank"
+                                                class="btn btn-light-primary">Imprimir PDF</button>
                                         </div>
                                     </div>
                                 </form>
+                                @if ($errors->hasAny(['k_producto_id', 'k_sucursal_id', 'k_desde', 'k_hasta']))
+                                    <div class="alert alert-danger">{{ $errors->first() }}</div>
+                                @endif
+                                @if ($kardex)
+                                    @include('reporte.pdfReporteKardex', $kardex + ['enPantalla' => true])
+                                @endif
                             </div>
                             <div class="tab-pane fade" id="kt_tab_pane_3" role="tabpanel">
                                 <form id="formulario_reporte_producto_masivo">

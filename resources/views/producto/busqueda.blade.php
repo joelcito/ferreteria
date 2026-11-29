@@ -14,23 +14,7 @@
 
 
 
-<!--begin::Modal PAGO DEUDAS-->
-<div class="modal fade" id="modalTablaSeries" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-xl">
-        <div class="modal-content">
-            <div class="modal-header" id="kt_modal_add_user_header">
-                <h3 class="fw-bold">LISTADO DE SERIES</h3>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body scroll-y">
-                <div id="table_listado_series"></div>
-            </div>
-            <!--end::Modal body-->
-        </div>
-    </div>
-    <!--end::Modal dialog-->
-</div>
-<!--end::Modal PAGO DEUDAS-->
+
 
     <!--begin::Content wrapper-->
     <div class="d-flex flex-column flex-column-fluid">
@@ -79,15 +63,6 @@
                                     </select>
                                 </div>
                             </div>
-                            <div class="col-md-3">
-                                <div class="fv-row mb-7">
-                                    <label class="fs-6 fw-semibold form-label mb-2">Sub Categoria</label>
-                                    <select data-control="select2" data-placeholder="Seleccione" class="form-select form-select-solid fw-bold"
-                                        name="sub_categoria_id" id="sub_categoria_id">
-                                        <option></option>
-                                    </select>
-                                </div>
-                            </div>
                         </div>
                         <div id="table_listado">
 
@@ -114,53 +89,15 @@
             }
         })
 
-        const subCategorias = @json($subCategorias);
         $(document).ready(function() {
             ajaxListado();
-
-            $('#categoria_id').on('change', function() {
-                const categoriaId = this.value;
-                const selectSubCategoria = document.getElementById('sub_categoria_id');
-
-                // Limpiar opciones anteriores
-                selectSubCategoria.innerHTML = '<option></option>';
-
-                // Filtrar las subcategorías que pertenecen a esta categoría
-                const subcats = subCategorias.filter(sub => sub.categoria_id == categoriaId);
-
-                if (subcats.length > 0) {
-
-                    subcats.forEach(sub => {
-                        const option = document.createElement('option');
-                        option.value = sub.id;
-                        option.text = sub.nombre;
-                        selectSubCategoria.appendChild(option);
-                    });
-                }
-
-                // Resetear Select2 si estás usándolo
-                if ($(selectSubCategoria).hasClass("select2-hidden-accessible")) {
-                    $(selectSubCategoria).val(null).trigger('change');
-                }
-
-                ajaxListado();
-            });
-
-            $('#sub_categoria_id').on('change', function() {
-                ajaxListado();
-            });
-            $('#sucursal_id').on('change', function() {
-                ajaxListado();
-            });
-            $('#nombre_producto').on('input', function() {
-                ajaxListado();
-            });
+            $('#categoria_id, #sucursal_id').on('change', ajaxListado);
+            $('#nombre_producto').on('input', ajaxListado);
         });
 
         function ajaxListado() {
             let datos = {
                 categoria_id: $('#categoria_id').val(),
-                sub_categoria_id: $('#sub_categoria_id').val(),
                 sucursal_id: $('#sucursal_id').val(),
                 nombre_producto: $('#nombre_producto').val()
             };
@@ -181,21 +118,5 @@
             })
         }
 
-        function verSeriesBusqueda(lote){
-            $.ajax({
-                url: "{{ route('producto.verSeriesBusqueda') }}",
-                method: "POST",
-                data: lote,
-                success: function(resultado) {
-
-                    if (resultado.estado) {
-                        $('#table_listado_series').html(resultado.data.listado)
-                        $('#modalTablaSeries').modal('show')
-                    } else {
-
-                    }
-                }
-            })
-        }
     </script>
 @endsection

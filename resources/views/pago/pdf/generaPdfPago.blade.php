@@ -80,12 +80,12 @@
         <table style="width:100%">
             <tr>
                 <td style="text-align:center; font-family: 'Times New Roman', Times, serif; font-size:20px; line-height:100%">
-                    <strong>IMPORTADORA CLICK</strong>
+                    <strong>{{ config('app.name') }}</strong>
                 </td>
             </tr>
             <tr>
                 <td style="text-align:center; font-family: 'Times New Roman', Times, serif; font-size:12px; line-height:100%">
-                    <strong>LISTA DE PAGOS</strong>
+                    <strong>PARTE DIARIO DE CAJA</strong>
                 </td>
             </tr>
             <tr>
@@ -98,56 +98,41 @@
     </header>
     <main>
         <table cellpadding="1" class="celdas" style="font-family: 'Times New Roman', Times, serif; font-size:10px; text-align:center">
-            <tr>
-                <th>N°</th>
-                <th>SUCURSAL</th>
-                <th>FECHA</th>
-                <th>DESCRIPCION</th>
-                <th>TIPO</th>
-                <th>FAC</th>
-                <th>MONTO</th>
-                <th>MONTO</th>
-                <th>ESTADO</th>
-                <th>USUARIO</th>
-                <th>VIGENCIA</th>
-            </tr>
+            <thead>
+                <tr><th rowspan="2">Comprobante</th><th rowspan="2">Fecha</th><th rowspan="2">Sucursal</th><th rowspan="2">Usuario</th>
+                    <th rowspan="2">Concepto</th><th rowspan="2">Medio</th><th colspan="3">Efectivo</th><th colspan="3">Banco / Tarjeta</th></tr>
+                <tr><th>Ingreso</th><th>Egreso</th><th>Saldo</th><th>Ingreso</th><th>Egreso</th><th>Saldo</th></tr>
+            </thead>
+            <tbody>
             @php
-                $totalVenta = 0;
+                $saldos = [];
+                $totales = [0, 0, 0, 0];
             @endphp
-            @foreach ( $pagos as $key => $pago)
+            @foreach ($pagos as $pago)
                 @php
-                    $totalVenta  = $totalVenta + $pago->monto;
+                    $efectivo = $pago->tipo_pago === 'EFECTIVO';
+                    $entrada = $pago->estado === 'INGRESO' ? $pago->monto : 0;
+                    $salida = $pago->estado === 'SALIDA' ? $pago->monto : 0;
+                    $llave = $pago->caja_id ?: 'sin-caja-' . $pago->punto_venta_id;
+                    $saldos[$llave] ??= [0, 0];
+                    $saldos[$llave][$efectivo ? 0 : 1] += $entrada - $salida;
+                    $totales[$efectivo ? 0 : 2] += $entrada;
+                    $totales[$efectivo ? 1 : 3] += $salida;
                 @endphp
                 <tr>
-                    <td>{{ ($key + 1) }}</td>
-                    <td>{{ $pago->puntoVenta->sucursal->nombre }}</td>
-                    <td>{{ $pago->fecha }}</td>
-                    <td>{{ $pago->descripcion }}</td>
-                    <td>{{ $pago->tipo_pago }}</td>
-                    <td>{{ $pago->factura ? ($pago->factura->facturado == "Si" ? $pago->factura->numero_factura : $pago->factura->numero_recibo) : "" }}</td>
-                    @php
-                        if($pago->estado === 'INGRESO')
-                            $m = ($pago->tipo_pago === 'EFECTIVO') ?$pago->monto : 0;
-                        elseif($pago->estado === 'SALIDA')
-                            $m = ($pago->tipo_pago === 'EFECTIVO') ?$pago->monto : 0;
-                    @endphp
-                    <td>{{ $m }}</td>
-                    @php
-                        if($pago->estado === 'INGRESO')
-                            $m1 = ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR') ?$pago->monto : 0;
-                        elseif($pago->estado === 'SALIDA')
-                            $m1 = ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR') ?$pago->monto : 0;
-                    @endphp
-                    <td>{{ $m1 }}</td>
-                    <td>{{ $pago->estado }}</td>
-                    <td>{{ $pago->usuario->name }}</td>
-                    <td>{{ is_null($pago->fecha_anulacion) ? 'Vigente' : 'Anulado'  }}</td>
+                    <td>#{{ $pago->id }} @if ($pago->factura) · Venta {{ $pago->factura->numero_factura ?? $pago->factura->numero_recibo }} @endif</td>
+                    <td>{{ $pago->fecha }}</td><td>{{ $pago->puntoVenta?->sucursal?->nombre }}</td><td>{{ $pago->usuario?->name }}</td>
+                    <td>{{ $pago->descripcion }}</td><td>{{ $pago->tipo_pago }}</td>
+                    <td>{{ number_format($efectivo ? $entrada : 0, 2) }}</td><td>{{ number_format($efectivo ? $salida : 0, 2) }}</td><td>{{ number_format($saldos[$llave][0], 2) }}</td>
+                    <td>{{ number_format(!$efectivo ? $entrada : 0, 2) }}</td><td>{{ number_format(!$efectivo ? $salida : 0, 2) }}</td><td>{{ number_format($saldos[$llave][1], 2) }}</td>
                 </tr>
             @endforeach
-            {{-- <tr>
-                <th colspan="6">TOTAL VENTA</th>
-                <th>{{ number_format($totalVenta, 2) }}</th>
-            </tr> --}}
+            </tbody>
+            <tfoot>
+                <tr><th colspan="6">{{ $pagos->count() }} movimientos</th>
+                    <th>{{ number_format($totales[0], 2) }}</th><th>{{ number_format($totales[1], 2) }}</th><th>{{ number_format($totales[0] - $totales[1], 2) }}</th>
+                    <th>{{ number_format($totales[2], 2) }}</th><th>{{ number_format($totales[3], 2) }}</th><th>{{ number_format($totales[2] - $totales[3], 2) }}</th></tr>
+            </tfoot>
         </table>
     </main>
 </body>

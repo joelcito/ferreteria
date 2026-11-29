@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Utils\Respuesta;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PDF;
@@ -44,7 +45,8 @@ class CajaController extends Controller
             $fecha_ini   = $request->input('fecha_ini');
             $fecha_fin   = $request->input('fecha_fin');
 
-            $query = Caja::select();
+            $query = Caja::query()->when($request->user()->rol_id != 1, fn ($query) => $query->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id))
+            );
 
             if ($sucursal_id != null) {
                 $sucursal      = Sucursal::find($sucursal_id);
@@ -69,111 +71,104 @@ class CajaController extends Controller
         return $data;
     }
 
-    public function guardarAperturaCaja(Request $request){
-        if($request->ajax()){
+    public function guardarAperturaCaja(Request $request)
+    {
+        $datos = $request->validate([
+            'monto_apertura' => 'required|numeric|decimal:0,2|min:0|max:9999999999.99',
+            'descripcion' => 'nullable|string|max:255',
+        ]);
+        $usuario = $request->user();
+        $punto = $usuario->puntoVenta;
+        abort_unless($punto, 422, 'El usuario necesita una sucursal.');
 
-            $usuario = Auth::user();
-            $usuario_id     = $request->input('usuario_id');
-            $monto_apertura = $request->input('monto_apertura');
-            $descripcion    = $request->input('descripcion');
+        return DB::transaction(function () use ($usuario, $punto, $datos) {
+            Sucursal::whereKey($punto->sucursal_id)->lockForUpdate()->firstOrFail();
+            $responsable = User::whereHas('rol', fn ($rol) => $rol->where('nombre', 'CAJERO'))
+                ->whereHas('puntoVenta', fn ($puntoVenta) => $puntoVenta->where('sucursal_id', $punto->sucursal_id))->first();
+            abort_if($responsable && $responsable->id !== $usuario->id, 403, 'Solo el cajero asignado puede abrir este turno.');
+            abort_if((new Caja)->sacaCajaVigente($punto->sucursal_id), 422, 'La sucursal ya tiene una caja abierta.');
 
-            $caja                     = new Caja();
-            $caja->usuario_creador_id = $usuario->id;
-            $caja->usuario_id         = $usuario_id;
-            $caja->punto_venta_id     = $usuario->punto_venta_id;
-            $caja->fecha_apertura     = date('Y-m-d H:i:s');
-            $caja->monto_apertura     = $monto_apertura;
-            $caja->descripcion        = $descripcion;
-            $caja->estado             = 'Abierta';
+            $caja = new Caja([
+                'usuario_creador_id' => $usuario->id,
+                'usuario_id' => $usuario->id,
+                'fecha_apertura' => now(),
+                'monto_apertura' => $datos['monto_apertura'],
+                'descripcion' => $datos['descripcion'] ?? null,
+                'estado' => 'Abierta',
+            ]);
+            $caja->punto_venta_id = $punto->id;
             $caja->save();
 
             $pago                     = new Pago();
             $pago->usuario_creador_id = $usuario->id;
-            $pago->caja_id            = $caja->id;
-            $pago->punto_venta_id     = $usuario->punto_venta_id;
-            $pago->monto              = $monto_apertura;
-            $pago->fecha              = date('Y-m-d H:i:s');
-            $pago->descripcion        = $descripcion;
-            $pago->apertura_caja      = 'Si';
-            $pago->tipo_pago          = 'EFECTIVO';
-            $pago->estado             = 'INGRESO';
+            $pago->caja_id = $caja->id;
+            $pago->punto_venta_id = $punto->id;
+            $pago->monto = $caja->monto_apertura;
+            $pago->fecha = now();
+            $pago->descripcion = 'Fondo de apertura';
+            $pago->apertura_caja = 'Si';
+            $pago->tipo_pago = 'EFECTIVO';
+            $pago->estado = 'INGRESO';
             $pago->save();
 
-            $data = Respuesta::success(null, "Datos obtenidos correctamente");
-        }else{
-            $data = Respuesta::error(null, "Error al obtener los datos");
-        }
-        return $data;
+            return Respuesta::success(null, 'Caja abierta.');
+        });
     }
 
     public function guardarCerrarCaja(Request $request){
+        $cortes = Caja::CORTES;
+        $datos = $request->validate([
+            'caja_id_cierre' => 'required|integer',
+            'descripcion_cierre' => 'nullable|string|max:255',
+            'cortes' => 'required|array:'.implode(',', $cortes),
+            'cortes.*' => 'nullable|integer|min:0|max:1000000',
+        ]);
+        $usuario = $request->user();
 
-        if($request->ajax()){
-
-            $usuario            = Auth::user();
-            $usuario_id_cierre  = $request->input('usuario_id_cierre');
-            $caja_id_cierre     = $request->input('caja_id_cierre');
-            $monto_cierre       = $request->input('monto_cierre');
-            $descripcion_cierre = $request->input('descripcion_cierre');
-
-            $cajaAperturada = Caja::where('id', $caja_id_cierre)
-                                    ->where('estado', 'Abierta')
-                                    ->first();
-
-            if($cajaAperturada){
-
-                $totalEfectivo = Pago::where('estado', 'INGRESO')
-                                    ->where('tipo_pago', 'EFECTIVO')
-                                    ->where('caja_id', $cajaAperturada->id)
-                                    ->where('apertura_caja', 'No')
-                                    ->sum('monto');
-
-                $totalQr = Pago::where('estado', 'INGRESO')
-                                ->where('tipo_pago', 'QR')
-                                ->where('caja_id', $cajaAperturada->id)
-                                ->where('apertura_caja', 'No')
-                                ->sum('monto');
-
-                $totalTramsferencia = Pago::where('estado', 'INGRESO')
-                                            ->where('tipo_pago', 'TRANSFERENCIA')
-                                            ->where('caja_id', $cajaAperturada->id)
-                                            ->where('apertura_caja', 'No')
-                                            ->sum('monto');
-
-
-                $otrasSalidas = Pago::where('estado', 'SALIDA')
-                                            ->where('tipo_pago', 'EFECTIVO')
-                                            ->where('caja_id', $cajaAperturada->id)
-                                            ->where('apertura_caja', 'No')
-                                            ->sum('monto');
-
-                $montoTotal     = $totalEfectivo + $totalQr + $totalTramsferencia;
-                $montoAlContado = $montoTotal - $totalQr - $totalTramsferencia;
-                $saldo          = $monto_cierre - $montoAlContado - $cajaAperturada->monto_apertura + $otrasSalidas;
-
-                $cajaAperturada->usuario_modificador_id = $usuario->id;
-                $cajaAperturada->fecha_cierre           = date('Y-m-d H:i:s');
-                $cajaAperturada->monto_cierre           = $monto_cierre;
-                $cajaAperturada->descripcion_cierre     = $descripcion_cierre;
-                $cajaAperturada->total_venta            = $montoTotal;
-                $cajaAperturada->venta_contado          = $montoAlContado;
-                $cajaAperturada->total_qr               = $totalQr;
-                $cajaAperturada->total_transferencia    = $totalTramsferencia;
-                $cajaAperturada->estado                 = 'Cerrado';
-                $cajaAperturada->saldo                  = $saldo;
-                $cajaAperturada->save();
-
-                $data = Respuesta::success(null, "Datos obtenidos correctamente");
-
-            }else{
-                $data = Respuesta::error(null, "No se encontro la caja o la caja esta en un estado cerrado");
+        return DB::transaction(function () use ($usuario, $datos, $cortes) {
+            $caja = Caja::where('estado', 'Abierta')->where('usuario_id', $usuario->id)
+                ->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $usuario->puntoVenta?->sucursal_id))
+                ->lockForUpdate()->findOrFail($datos['caja_id_cierre']);
+            $arqueo = [];
+            $sumado = 0;
+            foreach ($cortes as $corte) {
+                $arqueo[$corte] = (int) ($datos['cortes'][$corte] ?? 0);
+                $sumado += $corte * $arqueo[$corte];
             }
-        }else{
+            $pagos = Pago::where('caja_id', $caja->id)->where('apertura_caja', 'No')->whereNull('fecha_anulacion')->get();
+            $efectivo = $pagos->where('tipo_pago', 'EFECTIVO');
+            $efectivoIngreso = $efectivo->where('estado', 'INGRESO')->sum('monto');
+            $efectivoSalida = $efectivo->where('estado', 'SALIDA')->sum('monto');
+            $ingresos = $pagos->where('estado', 'INGRESO');
+            $ventas = $ingresos->whereNotNull('factura_id');
 
-            $data = Respuesta::error(null, "Error al obtener los datos");
-        }
-        return $data;
+            $caja->usuario_modificador_id = $usuario->id;
+            $caja->fecha_cierre = now();
+            $caja->monto_cierre = $sumado / 100;
+            $caja->descripcion_cierre = $datos['descripcion_cierre'] ?? '';
+            $caja->total_venta = $ventas->sum('monto');
+            $caja->venta_contado = $ventas->where('tipo_pago', 'EFECTIVO')->sum('monto');
+            $caja->otro_ingreso = $ingresos->whereNull('factura_id')->sum('monto');
+            $caja->total_ingreso = $ingresos->sum('monto');
+            $caja->total_qr = $ingresos->where('tipo_pago', 'QR')->sum('monto');
+            $caja->total_transferencia = $ingresos->whereIn('tipo_pago', ['TRANSFERENCIA', 'TARJETA'])->sum('monto');
+            $caja->total_salida = $pagos->where('estado', 'SALIDA')->sum('monto');
+            $caja->saldo = round($caja->monto_cierre - ($caja->monto_apertura + $efectivoIngreso - $efectivoSalida), 2);
+            $caja->arqueo = $arqueo;
+            $caja->estado = 'Cerrado';
+            $caja->save();
 
+            return Respuesta::success(null, 'Caja cerrada y arqueo guardado.');
+        });
+    }
+
+    public function imprimirArqueo(Caja $caja, Request $request)
+    {
+        abort_unless($request->user()->rol_id == 1 || $caja->puntoVenta?->sucursal_id == $request->user()->puntoVenta?->sucursal_id, 403);
+        abort_unless($caja->estado === 'Cerrado', 404);
+        $cajas = collect([$caja]);
+
+        return PDF::loadView('caja.pdf.generaPdfCaja', compact('cajas'))->setPaper('letter', 'landscape')->stream('arqueo-'.$caja->id.'.pdf');
     }
 
     public function generaExcelCaja(Request $request){
@@ -184,7 +179,8 @@ class CajaController extends Controller
             $fecha_ini   = $request->input('fecha_ini');
             $fecha_fin   = $request->input('fecha_fin');
 
-            $query = Caja::select();
+            $query = Caja::query()->when($request->user()->rol_id != 1, fn ($query) => $query->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id))
+            );
 
             if ($sucursal_id != null) {
                 $sucursal      = Sucursal::find($sucursal_id);
@@ -342,7 +338,8 @@ class CajaController extends Controller
             $fecha_ini   = $request->input('fecha_ini');
             $fecha_fin   = $request->input('fecha_fin');
 
-            $query = Caja::select();
+            $query = Caja::query()->when($request->user()->rol_id != 1, fn ($query) => $query->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id))
+            );
 
             if ($sucursal_id != null) {
                 $sucursal      = Sucursal::find($sucursal_id);

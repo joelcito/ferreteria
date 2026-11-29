@@ -283,16 +283,16 @@
     $usuarioRecepcion = $transferencia->usuarioRecepcion;
     $detalles = $transferencia->detalles;
 
-	$path = public_path('assets/img/Logo_Click_Transparente.png');
-    $type = pathinfo($path, PATHINFO_EXTENSION);
-    $data = file_get_contents($path);
-    $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
+	// $path = public_path('assets/img/Logo_Click_Transparente.png');
+    // $type = pathinfo($path, PATHINFO_EXTENSION);
+    // $data = file_get_contents($path);
+    // $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
 @endphp
 <body>
 	<header class="clearfix">
 		<div class="container">
 			<figure>
-				<img src="{{ $base64 }}" alt="Imagen" width="90">
+				{{-- <img src="{{ $base64 }}" alt="Imagen" width="90"> --}}
 			</figure>
 			<div class="company-address">
 				<h2 class="title">CLICK</h2>
@@ -329,8 +329,8 @@
 						<th style="width: 5%; text-align: center;">Nro.</th>
 						<th style="width: 25%; text-align: center;">Producto - Numero Serie</th>
 						<th style="width: 10%; text-align: center;">Precio Venta</th>
-						<th style="width: 25%; text-align: center;">Caracteristicas</th>
-						<th style="width: 25%; text-align: center;">Multiuso</th>
+						{{-- <th style="width: 25%; text-align: center;">Caracteristicas</th>
+						<th style="width: 25%; text-align: center;">Multiuso</th> --}}
 						<th style="width: 10%; text-align: center;">Cantidad</th>
 					</tr>
 				</thead>
@@ -343,8 +343,8 @@
 						<td style="text-align: center">{{ $nro+1 }}</td>
 						<td>{{ $prod->nombre }} {{ $prod->numero_serie ? ' - '.$prod->numero_serie : '' }}</td>
 						<td style="text-align: center">{{ $prod->precio_venta }}</td>
-						<td>{{ $prod->caracteristicas }}</td>
-						<td>{{ $prod->multiuso }}</td>
+						{{-- <td>{{ $prod->caracteristicas }}</td>
+						<td>{{ $prod->multiuso }}</td> --}}
 						<td style="text-align: center">{{ $detalle->cantidad }}</td>
 					</tr>
                     @endforeach

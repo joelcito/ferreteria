@@ -16,6 +16,8 @@ class Producto extends Model
         'usuario_modificador_id',
         'usuario_eliminador_id',
         'proveedor_id',
+        'categoria_id',
+        'familia',
         'sub_categoria_id',
         'producto_servicio_id',
         'unidad_medida_id',
@@ -38,8 +40,18 @@ class Producto extends Model
         'deleted_at'
     ];
 
+    public function unidadMedida()
+    {
+        return $this->belongsTo(UnidadMedida::class);
+    }
+
     public function movimientos(){
         return $this->hasMany(Movimiento::class);
+    }
+
+    public function categoria()
+    {
+        return $this->belongsTo(Categoria::class)->withTrashed();
     }
 
     public function subCategoria(){

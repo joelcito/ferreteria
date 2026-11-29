@@ -127,11 +127,7 @@
                     <h3 class="fw-bold">FORMULARIO DE CAMBIO</h3>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body scroll-y">
-                    <div id="fomularioCambio"></div>
-                </div>
-                <!--end::Modal body-->
-            </div>
+
         </div>
         <!--end::Modal dialog-->
     </div>
@@ -173,6 +169,24 @@
                                         @foreach ($vendedores as $vendedor)
                                             <option value="{{ $vendedor->id }}">{{ $vendedor->nombres." ".$vendedor->ap_paterno." ".$vendedor->ap_materno }}</option>
                                         @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label for="buscar_cliente_id" class="fw-semibold fs-6 mb-2">Cliente</label>
+                                    <select class="form-select form-select-sm" id="buscar_cliente_id" name="buscar_cliente_id">
+                                        <option value="">Todos</option>
+                                        @foreach ($clientes as $cliente)
+                                            <option value="{{ $cliente->id }}">{{ trim($cliente->nombres . ' ' . $cliente->ap_paterno . ' ' . $cliente->ap_materno) ?: $cliente->razon_social }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label for="buscar_estado_pago" class="fw-semibold fs-6 mb-2">Estado de cobro</label>
+                                    <select class="form-select form-select-sm" id="buscar_estado_pago" name="buscar_estado_pago">
+                                        <option value="">Todos</option>
+                                        <option value="PENDIENTE">Pendiente</option>
+                                        <option value="PAGADO">Cobrado</option>
+                                        <option value="DEUDA">Saldo pendiente</option>
                                     </select>
                                 </div>
                                 <div class="col-md-2">
@@ -739,321 +753,29 @@
             }
         }
 
-        function anularRecibo(numero, venta){
-
-            Swal.fire({
-                title: "¿Está seguro de anular la venta " + numero + "?",
-                text: "No podrá revertir esta acción",
-                icon: "warning",
-                input: "text",
-                inputPlaceholder: "Escriba el motivo de anulación...",
-                inputAttributes: {
-                    maxlength: 255
-                },
-                showCancelButton: true,
-                confirmButtonColor: "#3085d6",
-                cancelButtonColor: "#d33",
-                confirmButtonText: "Sí, anular",
-                preConfirm: (motivo) => {
-                    if (!motivo) {
-                        Swal.showValidationMessage("Debe ingresar el motivo de anulación");
-                    }
-                    return motivo;
-                }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    let motivo = result.value;
-                    $.ajax({
-                        url: "{{ url('factura/anularRecibo') }}",
-                        method: "POST",
-                        data: {
-                            venta: venta,
-                            motivo: motivo
-                        },
-                        success: function(data) {
-                            if (data.estado) {
-                                Swal.fire({
-                                    icon: 'success',
-                                    title: "Éxito",
-                                    text: "Se anuló correctamente la venta",
-                                });
-                                ajaxListado();
-                            }
-                        },
-                        error: function(xhr, status, error) {
-                            console.error('Error AJAX:', error);
-                            console.error(xhr.responseText);
-                            Swal.fire(
-                                'Error de conexión',
-                                'Ocurrió un problema al comunicarse con el servidor.',
-                                'error'
-                            );
-                        }
-                    });
-                }
+        async function anularRecibo(numero, venta) {
+            const motivo = await Swal.fire({
+                title: 'Anular venta ' + numero,
+                input: 'text',
+                inputPlaceholder: 'Motivo de anulación',
+                inputAttributes: {maxlength: 255},
+                inputValidator: valor => !valor.trim() && 'Ingrese el motivo',
+                showCancelButton: true
             });
-        }
-
-        function modalCambioProducto(factura){
-            $.ajax({
-                url: "{{ url('factura/modalCambioProducto') }}",
-                method: "POST",
-                data: {factura:factura},
-                success: function(data) {
-                    if (data.estado) {
-                        $('#fomularioCambio').html(data.data.formulario)
-
-                        $('#modalFormularioCambioProducto').modal('show')
-                    } else {
-
-                    }
-                },
-                error: function(xhr) {
-                    console.log(xhr.responseText);
-                    Swal.close();
-                    Swal.fire('Error', xhr.responseText, 'error', 5000);
-                    // Ocultar SweetAlert2 cuando la solicitud sea exitosa
-                }
-            })
-        }
-
-        function recuperarProductoSerie(detalleId) {
-
-            $.ajax({
-                url: "{{ url('factura/recuperarProductoSerie') }}",
-                method: "POST",
-                data: {
-                    detalleId: detalleId
-                },
-
-                success: function(data) {
-
-                    if (!data.estado) {
-                        Swal.fire(
-                            'Atención',
-                            'No se pudieron recuperar los productos.',
-                            'warning'
-                        );
-                        return;
-                    }
-
-                    let productos = data.data.productos;
-
-                    let opciones = productos.map(function(producto) {
-                        return {
-                            id: producto.id,
-                            text: producto.numero_serie + ' | ' +
-                                producto.nombre + ' | Bs ' +
-                                parseFloat(producto.precio_venta).toFixed(2)
-                        };
-                    });
-
-                    // Obtener modal Bootstrap
-                    const modalElement = document.getElementById(
-                        'modalFormularioCambioProducto'
-                    );
-
-                    const modalInstance = bootstrap.Modal.getInstance(modalElement);
-
-                    // Desactivar foco mientras usamos SweetAlert2
-                    if (modalInstance && modalInstance._focustrap) {
-                        modalInstance._focustrap.deactivate();
-                    }
-
-                    function restaurarFoco() {
-                        if (modalInstance && modalInstance._focustrap) {
-                            modalInstance._focustrap.activate();
-                        }
-                    }
-
-                    // PRIMER SWEETALERT: SELECCIONAR PRODUCTO
-                    function mostrarSelector(productoSeleccionado = null) {
-
-                        Swal.fire({
-                            title: 'Cambio de producto',
-                            width: '650px',
-
-                            html: `
-                                <div class="text-start">
-
-                                    <label class="fw-bold mb-2">
-                                        Seleccione el producto de reemplazo
-                                    </label>
-
-                                    <select
-                                        id="productoCambioSelect"
-                                        class="form-select w-100">
-                                    </select>
-
-                                    <div class="text-muted fs-7 mt-2">
-                                        Busque por número de serie o nombre.
-                                    </div>
-
-                                </div>
-                            `,
-
-                            showCancelButton: true,
-                            confirmButtonText: 'Guardar cambio',
-                            cancelButtonText: 'Cancelar',
-                            confirmButtonColor: '#009ef7',
-
-                            didOpen: () => {
-
-                                $('#productoCambioSelect').select2({
-                                    data: opciones,
-                                    dropdownParent: $('.swal2-container'),
-                                    width: '100%',
-                                    placeholder: 'Buscar número de serie...',
-                                    allowClear: true
-                                });
-
-                                // Recuperar producto previamente seleccionado
-                                $('#productoCambioSelect')
-                                    .val(productoSeleccionado)
-                                    .trigger('change');
-
-                                $('#productoCambioSelect').on(
-                                    'select2:open',
-                                    function() {
-                                        setTimeout(function() {
-                                            $('.select2-container--open .select2-search__field')
-                                                .trigger('focus');
-                                        }, 0);
-                                    }
-                                );
-                            },
-
-                            willClose: () => {
-
-                                let select = $('#productoCambioSelect');
-
-                                if (select.hasClass('select2-hidden-accessible')) {
-                                    select.select2('destroy');
-                                }
-                            },
-
-                            preConfirm: () => {
-
-                                let productoId = $('#productoCambioSelect').val();
-
-                                if (!productoId) {
-                                    Swal.showValidationMessage(
-                                        'Debe seleccionar un producto para realizar el cambio.'
-                                    );
-                                    return false;
-                                }
-
-                                return {
-                                    detalle_id: detalleId,
-                                    producto_id: productoId
-                                };
-                            }
-
-                        }).then((resultado) => {
-
-                            // SI CANCELA EL PRIMER SWEETALERT
-                            if (!resultado.isConfirmed) {
-                                restaurarFoco();
-                                return;
-                            }
-
-                            // Guardamos los datos ANTES de abrir el segundo SweetAlert
-                            let detalleOriginalId = resultado.value.detalle_id;
-                            let productoNuevoId = resultado.value.producto_id;
-
-                            // SEGUNDO SWEETALERT: CONFIRMAR CAMBIO
-                            Swal.fire({
-                                title: '¿Está seguro de realizar el cambio?',
-                                text: 'Esta acción no se podrá revertir.',
-                                icon: 'warning',
-                                showCancelButton: true,
-                                confirmButtonColor: '#3085d6',
-                                cancelButtonColor: '#d33',
-                                confirmButtonText: 'Sí, estoy seguro',
-                                cancelButtonText: 'Volver a buscar'
-
-                            }).then((confirmacion) => {
-
-                                if (confirmacion.isConfirmed) {
-
-                                    console.log('Detalle original:', detalleOriginalId);
-                                    console.log('Producto nuevo:', productoNuevoId);
-
-                                    restaurarFoco();
-
-                                    // AQUÍ VA TU AJAX PARA GUARDAR EL CAMBIO
-                                    $.ajax({
-                                        url: "{{ url('factura/cambiarProductoSerieVenta') }}",
-                                        method: "POST",
-                                        data: {
-                                            detalle_id: detalleOriginalId,
-                                            producto_id: productoNuevoId
-                                        },
-                                        success: function(respuesta) {
-                                            if(respuesta.estado){
-                                                // 1. Cerrar el modal Bootstrap
-                                                $('#modalFormularioCambioProducto').modal('hide');
-                                                // 2. Limpiar el contenido del formulario
-                                                $('#fomularioCambio').html('');
-                                                // 3. Actualizar el listado de ventas
-                                                ajaxListado();
-
-                                                Swal.fire({
-                                                    icon: 'success',
-                                                    text: "SE CAMBIO CON EXITO",
-                                                    title: "ERROR",
-                                                    showConfirmButton: false,
-                                                    timerProgressBar: true
-                                                });
-
-                                            }else{
-                                                Swal.fire({
-                                                    icon: 'error',
-                                                    text: "ERROR AL REALIZAR LE CAMBIO",
-                                                    title: "ERROR",
-                                                    showConfirmButton: false,
-                                                    timerProgressBar: true
-                                                });
-                                            }
-                                        }
-                                    });
-
-                                } else if (
-                                    confirmacion.dismiss === Swal.DismissReason.cancel
-                                ) {
-
-                                    // VOLVER AL PRIMER SWEETALERT
-                                    // SIN CONSULTAR NUEVAMENTE EL SERVIDOR
-                                    // Y CONSERVANDO EL PRODUCTO SELECCIONADO
-                                    mostrarSelector(productoNuevoId);
-
-                                } else {
-
-                                    restaurarFoco();
-
-                                }
-
-                            });
-
-                        });
-                    }
-
-                    // Abrir el primer SweetAlert
-                    mostrarSelector();
-
-                },
-
-                error: function(xhr) {
-
-                    console.error(xhr.responseText);
-
-                    Swal.fire(
-                        'Error',
-                        'No se pudieron recuperar los productos.',
-                        'error'
-                    );
-                }
+            if (!motivo.isConfirmed) return;
+            const clave = await Swal.fire({
+                title: 'Contraseña del administrador',
+                input: 'password',
+                inputValidator: valor => !valor && 'Ingrese su contraseña',
+                showCancelButton: true
             });
+            if (!clave.isConfirmed) return;
+            $.post(@json(route('factura.anularRecibo')), {venta, motivo: motivo.value, password: clave.value})
+                .done(data => {
+                    Swal.fire('Venta anulada', data.mensaje, 'success');
+                    ajaxListado();
+                })
+                .fail(xhr => Swal.fire('No se pudo anular', xhr.responseJSON?.errors?.password?.[0] ?? xhr.responseJSON?.message, 'error'));
         }
 
     </script>

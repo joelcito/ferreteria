@@ -145,6 +145,24 @@
                 <th>{{ number_format($totalVenta, 2) }}</th>
             </tr> --}}
         </table>
+        @foreach ($cajas as $caja)
+            @if ($caja->arqueo)
+                <h3>Arqueo {{ $caja->id }} · {{ $caja->puntoVenta?->sucursal?->nombre }}</h3>
+                <p>Responsable {{ $caja->usuario?->name }} ? Cierre {{ $caja->fecha_cierre }}</p>
+                <table class="celdas">
+                    <tr><th>Corte Bs</th><th>Cantidad</th><th>Importe Bs</th></tr>
+                    @foreach ($caja->arqueo as $corte => $cantidad)
+                        <tr><td>{{ number_format($corte / 100, 2) }}</td><td>{{ $cantidad }}</td><td>{{ number_format($corte * $cantidad / 100, 2) }}</td></tr>
+                    @endforeach
+                    <tr><th colspan="2">Total contado</th><td>{{ $caja->monto_cierre }}</td></tr>
+                    <tr><th colspan="2">Efectivo esperado</th><td>{{ number_format($caja->monto_cierre - $caja->saldo, 2) }}</td></tr>
+                    <tr><th colspan="2">Diferencia</th><td>{{ $caja->saldo }}</td></tr>
+                </table>
+                <p>Fondo de apertura Bs {{ $caja->monto_apertura }} ? QR/Banco Bs {{ number_format($caja->total_qr + $caja->total_transferencia, 2) }}</p>
+                <p>{{ $caja->descripcion_cierre }}</p>
+                <p>____________________ Responsable &nbsp;&nbsp; ____________________ Administración</p>
+            @endif
+        @endforeach
     </main>
 </body>
 </html>

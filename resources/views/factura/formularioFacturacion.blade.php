@@ -254,7 +254,7 @@
                                                         onchange="identificaSericio(this)" required>
                                                         <option value="">SELECCIONE</option>
                                                         @foreach ($servicios as $s)
-                                                            <option value="{{ $s }}">{{ $s->nombre }}
+                                                            <option value="{{ $s }}">{{ $s->codigo }} {{ $s->nombre }}
                                                             </option>
                                                         @endforeach
                                                     </select>
@@ -313,16 +313,6 @@
                                             <textarea class="form-control form-control-sm" name="descripcion_adicional" id="descripcion_adicional"
                                                 cols="30" rows="1"></textarea>
                                         </div>
-                                        <div class="col-md-3">
-                                            <label class=" fw-semibold fs-6 mb-2">Numero Serie</label>
-                                            <input type="number" class="form-control form-control-sm" id="numero_serie"
-                                                name="numero_serie" min="1">
-                                        </div>
-                                        <div class="col-md-3">
-                                            <label class=" fw-semibold fs-6 mb-2">Codigo Imei</label>
-                                            <input type="number" class="form-control form-control-sm" id="codigo_imei"
-                                                name="codigo_imei" min="1">
-                                        </div>
                                     </div>
                                 </form>
                                 <hr>
@@ -353,8 +343,7 @@
                                                     <td colspan="5">
                                                         <input class="form-control form-control-sm"
                                                             name="descuento_adicional" id="descuento_adicional"
-                                                            type="number" value="0"
-                                                            onchange="ejecutarDescuentoAdicional()">
+                                                            type="number" value="0" readonly>
                                                     </td>
                                                     <td colspan="2">
                                                         <input class="form-control form-control-sm" name="monto_total"
@@ -855,8 +844,6 @@
                     servicio_id: servicioDatos.id,
                     descripcion: servicioDatos.nombre,
                     precio: parseFloat(precio).toFixed(2),
-                    numero_serie: $("#numero_serie").val(),
-                    numero_imei: $("#codigo_imei").val(),
                     empresa_id: servicioDatos.empresa_id,
                     cantidad: parseFloat($('#cantidad_venta').val()),
                     total: parseFloat(total).toFixed(2),
@@ -916,7 +903,7 @@
                         precio,
                         "<span class='total'>" + total + "</span>",
                         '<input class="form-control form-control-sm" type="text" name="descuento_' + id +
-                        '" id="descuento_' + id + '" value="0" onchange="ejecutarDescuento(this)">',
+                        '" id="descuento_' + id + '" value="0" readonly>',
                         "<span class='subTotal'>" + subTotal + "</span>",
                         "<button class='eliminar btn btn-icon btn-danger btn-circle btn-sm' onclick='eliminarItem(" +
                         id + ")' ><i class='fa fa-trash'></button>"
@@ -1709,8 +1696,6 @@
 
                 // $('#metro2xcaja').val(json.equivalente)
                 // $('#medida_producto').val(json.medida)
-                // $('#numero_serie').val(json.numero_serie)
-                // $('#codigo_imei').val(json.codigo_imei)
                 // // $('#stock_producto').val(json.stock === null ? 0 : json.stock)
                 // let stockGeneral;
 

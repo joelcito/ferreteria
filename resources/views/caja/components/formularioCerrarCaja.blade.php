@@ -16,11 +16,19 @@
                     </div>
                 </div>
             </div>
+            <div class="row g-2 mt-3">
+                @foreach (\App\Models\Caja::CORTES as $corte)
+                    <label class="col-4">Bs {{ number_format($corte / 100, 2) }}
+                        <input type="number" class="form-control form-control-sm corte-arqueo" data-corte="{{ $corte }}"
+                            name="cortes[{{ $corte }}]" min="0" step="1" value="0">
+                    </label>
+                @endforeach
+            </div>
             <div class="row mt-3">
                 <div class="col-md-4">
                     <div class="fv-row mb-7">
                         <label class="required fw-semibold fs-6 mb-2">Monto Efectivo</label>
-                        <input type="number" class="form-control form-control-sm" id="monto_cierre" name="monto_cierre" min="0" required>
+                        <input type="number" class="form-control form-control-sm" id="monto_cierre" min="0" step="0.01" value="0" readonly>
                     </div>
                 </div>
                 <div class="col-md-8">

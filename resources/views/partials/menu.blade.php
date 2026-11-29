@@ -20,7 +20,7 @@
                 <!--end:Menu item-->
                 @rol(1,3,6){{-- ADMIN, TECNICO, COLABORADOR --}}
                     <div data-kt-menu-trigger="click"
-                    class="menu-item menu-accordion {{ Request::is('usuario/*', 'rol/*', 'sucursal/*', 'puntoVenta/*', 'categoria/*', 'subCategoria/*', 'producto/listado', 'producto/listadoSerie', 'cliente/*', 'urlApiServicio/*', 'productoImportacion/*', 'transferencia/*', 'nit/*', 'qr/*', 'proveedor/*') ? 'show' : '' }}">
+                    class="menu-item menu-accordion {{ Request::is('usuario/*', 'rol/*', 'sucursal/*', 'puntoVenta/*', 'categoria/*', 'producto/listado', 'cliente/*', 'urlApiServicio/*', 'transferencia/*', 'nit/*', 'qr/*', 'proveedor/*') ? 'show' : '' }}">
                         <!--begin:Menu link-->
                         <span class="menu-link">
                             <span class="menu-icon">
@@ -104,15 +104,6 @@
                                     </a>
                                 </div>
                                 <div class="menu-item">
-                                    <a class="menu-link {{ Route::currentRouteName() == 'subCategoria.listado' ? 'active' : '' }}"
-                                        href="{{ route('subCategoria.listado') }}">
-                                        <span class="menu-bullet">
-                                            <span class="bullet bullet-dot"></span>
-                                        </span>
-                                        <span class="menu-title text-white">Sub Categorias</span>
-                                    </a>
-                                </div>
-                                <div class="menu-item">
                                     <a class="menu-link {{ Route::currentRouteName() == 'urlApiServicio.listado' ? 'active' : '' }}"
                                         href="{{ route('urlApiServicio.listado') }}">
                                         <span class="menu-bullet">
@@ -122,42 +113,6 @@
                                     </a>
                                 </div>
                             @endrol
-                            <div class="menu-item">
-                                <a class="menu-link {{ Route::currentRouteName() == 'transferencia.listado' ? 'active' : '' }}"
-                                    href="{{ route('transferencia.listado') }}">
-                                    <span class="menu-bullet">
-                                        <span class="bullet bullet-dot"></span>
-                                    </span>
-                                    <span class="menu-title text-white">Traspasos</span>
-                                </a>
-                            </div>
-                            <div class="menu-item">
-                                <a class="menu-link {{ Route::currentRouteName() == 'producto.listado' ? 'active' : '' }}"
-                                    href="{{ route('producto.listado') }}">
-                                    <span class="menu-bullet">
-                                        <span class="bullet bullet-dot"></span>
-                                    </span>
-                                    <span class="menu-title text-white">Productos Sin Serie</span>
-                                </a>
-                            </div>
-                            <div class="menu-item">
-                                <a class="menu-link {{ Route::currentRouteName() == 'producto.listadoSerie' ? 'active' : '' }}"
-                                    href="{{ route('producto.listadoSerie') }}">
-                                    <span class="menu-bullet">
-                                        <span class="bullet bullet-dot"></span>
-                                    </span>
-                                    <span class="menu-title text-white">Productos Con Serie</span>
-                                </a>
-                            </div>
-                            <div class="menu-item">
-                                <a class="menu-link {{ Route::currentRouteName() == 'productoImportacion.listado' ? 'active' : '' }}"
-                                    href="{{ route('productoImportacion.listado', ['nit_id' => 0]) }}">
-                                    <span class="menu-bullet">
-                                        <span class="bullet bullet-dot"></span>
-                                    </span>
-                                    <span class="menu-title text-white">Productos Importados</span>
-                                </a>
-                            </div>
                             <div class="menu-item">
                                 <a class="menu-link {{ Route::currentRouteName() == 'pago.listadoDeuda' ? 'active' : '' }}"
                                     href="{{ route('pago.listadoDeuda') }}">
@@ -196,7 +151,7 @@
                     </div>
                 @endrol
                 @rol(1,2,6){{-- ADMIN, VENDEDOR, COLABORADOR --}}
-                    <div data-kt-menu-trigger="click"
+                    {{-- <div data-kt-menu-trigger="click"
                         class="menu-item menu-accordion {{ Request::is('factura/formularioFacturacion', 'factura/listadoFactura') ? 'show' : '' }}">
                         <!--begin:Menu link-->
                         <span class="menu-link">
@@ -243,19 +198,7 @@
                                 </a>
                             </div>
                         </div>
-                        <!--end:Menu link-->
-                        {{-- <div class="menu-sub menu-sub-accordion">
-                            <div class="menu-item">
-                                <a class="menu-link {{ Route::currentRouteName() == 'caja.listado' ? 'active' : '' }}"
-                                    href="{{ route('caja.listado') }}">
-                                    <span class="menu-bullet">
-                                        <span class="bullet bullet-dot"></span>
-                                    </span>
-                                    <span class="menu-title text-white">Cajas de dia</span>
-                                </a>
-                            </div>
-                        </div> --}}
-                    </div>
+                    </div> --}}
                     <div data-kt-menu-trigger="click"
                         class="menu-item menu-accordion {{ Request::is('factura/formulario', 'factura/listado', 'producto/busqueda', 'cotizacion/*') ? 'show' : '' }}">
                         <!--begin:Menu link-->
@@ -308,7 +251,8 @@
                         </div>
                     </div>
 
-                    @rol(1 ,2,6) {{-- SOLO ADMIN, VENDEDOR, COLABORADOR --}}
+                @endrol
+                @if (auth()->user()->rol_id == 1 || auth()->user()->rol?->nombre === 'CAJERO')
                         <div data-kt-menu-trigger="click"
                             class="menu-item menu-accordion {{ Request::is('pago/*', 'caja/*') ? 'show' : '' }}">
                             <!--begin:Menu link-->
@@ -316,7 +260,7 @@
                                 <span class="menu-icon">
                                     <i class="fa fa-university"></i>
                                 </span>
-                                <span class="menu-title text-white">PAGOS</span>
+                                <span class="menu-title text-white">CAJA</span>
                                 <span class="menu-arrow"></span>
                             </span>
                             <!--end:Menu link-->
@@ -328,7 +272,7 @@
                                         <span class="menu-bullet">
                                             <span class="bullet bullet-dot"></span>
                                         </span>
-                                        <span class="menu-title text-white">Cajas de dia</span>
+                                        <span class="menu-title text-white">Turnos y arqueos</span>
                                     </a>
                                 </div>
 
@@ -338,7 +282,7 @@
                                         <span class="menu-bullet">
                                             <span class="bullet bullet-dot"></span>
                                         </span>
-                                        <span class="menu-title text-white">Listado Pagos</span>
+                                        <span class="menu-title text-white">Parte diario</span>
                                     </a>
                                 </div>
 
@@ -348,13 +292,26 @@
                                         <span class="menu-bullet">
                                             <span class="bullet bullet-dot"></span>
                                         </span>
-                                        <span class="menu-title text-white">Cuentas por Cobrar</span>
+                                        <span class="menu-title text-white">Cobros pendientes</span>
                                     </a>
                                 </div>
 
                             </div>
                         </div>
-                    @endrol
+                @endif
+                @rol(1, 6)
+                    <div data-kt-menu-trigger="click" class="menu-item menu-accordion {{ Request::is('producto/listado', 'transferencia/*', 'reporte/*') ? 'show' : '' }}">
+                        <span class="menu-link">
+                            <span class="menu-icon"><i class="fa fa-boxes"></i></span>
+                            <span class="menu-title text-white">ALMACÉN</span>
+                            <span class="menu-arrow"></span>
+                        </span>
+                        <div class="menu-sub menu-sub-accordion">
+                            <a class="menu-link" href="{{ route('producto.listado') }}"><span class="menu-title text-white">Productos, compras y ajustes</span></a>
+                            <a class="menu-link" href="{{ route('transferencia.listado') }}"><span class="menu-title text-white">Traspasos entre sucursales</span></a>
+                            <a class="menu-link" href="{{ route('reporte.listado') }}#kardex"><span class="menu-title text-white">Kardex e inventario</span></a>
+                        </div>
+                    </div>
                 @endrol
                 @rol(1,2,3,6){{-- ADMIN, VENDEDOR, TECNICO, COLABORADOR --}}
                     <div class="menu-item">

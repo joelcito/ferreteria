@@ -24,12 +24,10 @@
             <tr class="text-start text-muted fw-bold fs-8 text-uppercase gs-0">
                 <th>Sucursal</th>
                 <th>Categoria</th>
-                <th>Sub Categoria</th>
-                <th>Producto</th>
-                {{-- <th>Numero Serie</th> --}}
-                {{-- <th>Precio Venta</th> --}}
+                <th>Código</th>
+                <th>Descripción</th>
+                <th>Unidad</th>
                 <th>Stock</th>
-                <th>Estado</th>
             </tr>
         </thead>
         <tbody class="text-gray-600 fw-semibold">
@@ -37,35 +35,10 @@
                 <tr>
                     <td>{{ $mov->sucursal }}</td>
                     <td>{{ $mov->categoria }}</td>
-                    <td>{{ $mov->sub_categoria }}</td>
+                    <td>{{ $mov->codigo }}</td>
                     <td>{{ $mov->producto }}</td>
-                    {{-- <td>{{ $mov->numero_serie }}</td> --}}
-                    {{-- <td>{{ $mov->precio_venta }}</td> --}}
-                    <td>{{ $mov?->cantidad }}</td>
-                    {{-- <td>{{ $mov?->stock }}</td> --}}
-                    <td>
-                        <button class="btn btn-circle btn-info btn-sm btn-icon" title="Ver numeros de series" onclick='verSeriesBusqueda(@json($mov))'><i class="fa fa-eye"></i></button>
-                        {{-- @if ($mov->numero_serie)
-                            @switch($mov->estado_producto)
-                                @case("DISPONIBLE")
-                                    <span class="badge badge-success">{{ $mov->estado_producto }}</span>
-                                    @break
-                                @case("VENDIDO")
-                                    <span class="badge badge-dark">{{ $mov->estado_producto }}</span>
-                                    @break
-                                @case("EN SOPORTE")
-                                    <span class="badge badge-warning">{{ $mov->estado_producto }}</span>
-                                    @break
-                                @case("DE BAJA")
-                                    <span class="badge badge-danger">{{ $mov->estado_producto }}</span>
-                                    @break
-                                @default
-                                    {{ $prod->estado_producto }}
-                            @endswitch
-                        @else
-                            <span class="badge badge-success">{{ $mov->estado_producto }}</span>
-                        @endif --}}
-                    </td>
+                    <td>{{ $mov->unidad }}</td>
+                    <td>{{ $mov->cantidad }}</td>
                 </tr>
             @empty
                 <h4 class="text-danger">No hay datos</h4>

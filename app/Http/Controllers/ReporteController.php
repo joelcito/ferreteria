@@ -12,20 +12,21 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ReporteController extends Controller
 {
-    public function listado()
+    public function listado(Request $request)
     {
-        $productos = Producto::all();
-        $prodSeries = Producto::whereNotNull('numero_serie')->get();
+        $productos = Producto::orderBy('nombre')->get();
         $sucursales = Sucursal::where('tipo', 'VENTA')->get();
         $clientes = Cliente::all();
+        $kardex = $request->filled('k_producto_id') ? $this->datosKardex($request) : null;
 
-        return view('reporte.listado')->with(compact(['productos', 'sucursales', 'clientes', 'prodSeries']));
+        return view('reporte.listado', compact('productos', 'sucursales', 'clientes', 'kardex'));
     }
 
     public function generarInventario(Request $request)
@@ -167,39 +168,150 @@ class ReporteController extends Controller
             ->header('Content-Disposition', 'inline; filename=Reporte_Inventario.pdf');
     }
 
+    public function inventarioValorizado(Request $request)
+    {
+        $datos = $request->validate(['sucursal_id' => 'nullable|exists:sucursales,id,deleted_at,NULL']);
+        $stock = Movimiento::query()
+            ->when($datos['sucursal_id'] ?? null, fn ($q, $sucursal) => $q->where('sucursal_id', $sucursal))
+            ->select('producto_id')
+            ->selectRaw('COALESCE(SUM(ingreso), 0) - COALESCE(SUM(salida), 0) as cantidad')
+            ->groupBy('producto_id');
+        $productos = Producto::whereNull('productos.numero_serie')->leftJoinSub($stock, 'stock', 'stock.producto_id', '=', 'productos.id')
+            ->select('productos.*')->selectRaw('COALESCE(stock.cantidad, 0) as cantidad')->orderBy('nombre')->get();
+
+        $filas = $productos->map(fn ($p) => [
+            $p->codigo, $p->nombre, (float) $p->cantidad, $p->precio_compra === null ? null : (float) $p->precio_compra,
+            $p->precio_venta === null ? null : (float) $p->precio_venta,
+            $p->precio_venta_b === null ? null : (float) $p->precio_venta_b,
+            $p->precio_venta_c === null ? null : (float) $p->precio_venta_c,
+            $p->precio_compra === null ? null : round($p->cantidad * $p->precio_compra, 2),
+            $p->precio_venta === null ? null : round($p->cantidad * $p->precio_venta, 2),
+        ]);
+        $filas->push(['', 'TOTAL', $filas->sum(2), null, null, null, null, $filas->sum(7), $filas->sum(8)]);
+
+        return $this->descargarValorizacion('Inventario valorizado', ['Código', 'Producto', 'Cantidad', 'Costo unitario', 'Precio A', 'Precio B', 'Precio C', 'Valor al costo', 'Valor a precio A'], $filas);
+    }
+
+    public function reporteUtilidades(Request $request)
+    {
+        $datos = $request->validate([
+            'desde' => 'required|date_format:Y-m-d',
+            'hasta' => 'required|date_format:Y-m-d|after_or_equal:desde',
+            'sucursal_id' => 'nullable|exists:sucursales,id,deleted_at,NULL',
+        ]);
+        $ventas = DB::table('detalles as d')->join('facturas as f', 'f.id', '=', 'd.factura_id')
+            ->leftJoin('productos as p', 'p.id', '=', 'd.producto_id')
+            ->whereNull('d.deleted_at')->whereNull('f.deleted_at')->whereNull('f.estado')
+            ->where('f.facturado', 'No')
+            ->whereBetween('f.fecha', [$datos['desde'].' 00:00:00', $datos['hasta'].' 23:59:59'])
+            ->when($datos['sucursal_id'] ?? null, fn ($q, $sucursal) => $q->where('f.sucursal_id', $sucursal))
+            ->select('f.fecha', 'f.numero_recibo', 'f.estado_pago', 'd.nombre_producto', 'd.cantidad', 'd.importe', 'd.costo_unitario', 'p.precio_compra')
+            ->orderBy('f.fecha')->orderBy('d.id')->get();
+        $filas = $ventas->map(function ($venta) {
+            $costo = $venta->costo_unitario ?? $venta->precio_compra;
+            $totalCosto = $costo === null ? null : round($costo * $venta->cantidad, 2);
+
+            return [
+                $venta->fecha, $venta->numero_recibo, $venta->estado_pago, $venta->nombre_producto,
+                (float) $venta->cantidad, (float) $venta->importe, $totalCosto,
+                $totalCosto === null ? null : round($venta->importe - $totalCosto, 2),
+                $venta->costo_unitario !== null ? 'Histórico' : ($costo !== null ? 'Costo actual estimado' : 'Sin costo'),
+            ];
+        });
+        $filas->push(['', '', '', 'TOTAL', $filas->sum(4), $filas->sum(5), $filas->sum(6), $filas->sum(7), 'Utilidad de filas con costo']);
+
+        return $this->descargarValorizacion('Utilidades', ['Fecha', 'Venta', 'Estado de cobro', 'Producto', 'Cantidad', 'Venta Bs', 'Costo Bs', 'Utilidad Bs', 'Origen del costo'], $filas);
+    }
+
+    private function descargarValorizacion(string $nombre, array $columnas, iterable $filas)
+    {
+        $libro = new Spreadsheet;
+        $hoja = $libro->getActiveSheet();
+        $hoja->setTitle($nombre);
+        $hoja->fromArray($columnas);
+        $numero = 2;
+        foreach ($filas as $fila) {
+            foreach ($fila as $indice => $valor) {
+                if (is_string($valor)) {
+                    $hoja->setCellValueExplicit([$indice + 1, $numero], $valor, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                } else {
+                    $hoja->setCellValue([$indice + 1, $numero], $valor);
+                }
+            }
+            $numero++;
+        }
+        $hoja->freezePane('A2');
+        $hoja->getStyle('A1:'.$hoja->getHighestColumn().'1')->getFont()->setBold(true);
+        foreach (range('A', $hoja->getHighestColumn()) as $columna) {
+            $hoja->getColumnDimension($columna)->setAutoSize(true);
+        }
+
+        return response()->streamDownload(fn () => (new Xlsx($libro))->save('php://output'), $nombre.'.xlsx');
+    }
+
     public function generarKardex(Request $request)
     {
+        return Pdf::loadView('reporte.pdfReporteKardex', $this->datosKardex($request))
+            ->setPaper('letter', 'landscape')
+            ->stream('Kardex.pdf');
+    }
+
+    private function datosKardex(Request $request): array
+    {
         $request->validate([
-            'k_producto_id' => 'required',
+            'k_producto_id' => 'required|integer',
+            'k_sucursal_id' => 'nullable|exists:sucursales,id',
+            'k_desde' => 'nullable|date_format:Y-m-d',
+            'k_hasta' => 'nullable|date_format:Y-m-d|after_or_equal:k_desde',
         ]);
 
         $producto_id = $request->input('k_producto_id');
 
-        $producto = Producto::find($producto_id);
+        $producto = Producto::with('unidadMedida')->findOrFail($producto_id);
+        $sucursal = $request->input('k_sucursal_id');
+        $movimientos = Movimiento::withTrashed()->with(['sucursal', 'usuarioCreador', 'detalle' => fn ($detalle) => $detalle->withTrashed()->with('factura')])
+            ->where('producto_id', $producto_id)
+            ->when($sucursal, fn ($q) => $q->where('sucursal_id', $sucursal))
+            ->orderBy('id')->get()->flatMap(function ($mov) {
+                $items = [];
 
-        $movimientos = Movimiento::withTrashed()->with('sucursal')->where('producto_id', $producto_id)->get()->flatMap(function ($mov) {
-            $items = [];
-
-            // Registro original
-            $items[] = (object) [
-                'fecha' => $mov->fecha,
-                'sucursal' => $mov->sucursal,
-                'descripcion' => $mov->descripcion,
-            ];
-
-            //Registro de devolución
-            if ($mov->trashed()) {
+                // Registro original
                 $items[] = (object) [
-                    'fecha' => $mov->deleted_at,
+                    'fecha' => $mov->fecha,
                     'sucursal' => $mov->sucursal,
-                    'descripcion' => 'DEVOLUCION',
+                    'descripcion' => $mov->descripcion,
+                    'referencia' => $mov->referencia_compra ?? $mov->id,
+                    'factura' => $mov->detalle?->factura?->numero_factura ?? $mov->detalle?->factura?->numero_recibo,
+                    'ingreso' => $mov->ingreso,
+                    'salida' => $mov->salida,
+                    'usuario' => $mov->usuarioCreador?->name,
+                    'tipo' => match (true) {
+                        str_starts_with($mov->descripcion ?? '', 'COMPRA') => 'Compra',
+                        str_starts_with($mov->descripcion ?? '', 'VENTA') => 'Venta',
+                        str_contains($mov->descripcion ?? '', 'TRANSFERENCIA') => $mov->ingreso > 0 ? 'Traspaso recibido' : 'Traspaso enviado',
+                        str_starts_with($mov->descripcion ?? '', 'AJUSTE') => 'Ajuste',
+                        default => 'Movimiento',
+                    },
                 ];
-            }
 
-            return $items;
-        });
+                // Registro de devolución
+                if ($mov->trashed()) {
+                    $items[] = (object) [
+                        'fecha' => $mov->deleted_at,
+                        'sucursal' => $mov->sucursal,
+                        'descripcion' => 'REVERSIÓN',
+                        'referencia' => $mov->referencia_compra ?? $mov->id,
+                        'factura' => $mov->detalle?->factura?->numero_factura ?? $mov->detalle?->factura?->numero_recibo,
+                        'tipo' => 'Reversión',
+                        'ingreso' => $mov->salida,
+                        'salida' => $mov->ingreso,
+                    ];
+                }
 
-        $garantias = SoporteGarantia::with('sucursal')->where('producto_id', $producto_id)->get()->flatMap(function ($garantia) {
+                return $items;
+            });
+
+        $garantias = SoporteGarantia::with('sucursal')->where('producto_id', $producto_id)->when($sucursal, fn ($q) => $q->where('sucursal_id', $sucursal))->get()->flatMap(function ($garantia) {
             $items = [];
 
             // Registro de ingreso (Recepción)
@@ -224,12 +336,22 @@ class ReporteController extends Controller
         });
 
         // Combinar y ordenar por fecha ascendente
-        $movimientos = $movimientos->concat($garantias)->sortBy('fecha');
+        $saldos = [];
+        $movimientos = $movimientos->concat($garantias)->sortBy('fecha')
+            ->map(function ($movimiento) use (&$saldos) {
+                $id = $movimiento->sucursal?->id ?? 0;
+                $saldos[$id] = ($saldos[$id] ?? 0) + ($movimiento->ingreso ?? 0) - ($movimiento->salida ?? 0);
+                $movimiento->saldo = $saldos[$id];
 
-        $pdf = Pdf::loadView('reporte.pdfReporteKardex', compact('movimientos', 'producto'))
-            ->setPaper('letter', 'portrait');
+                return $movimiento;
+            })->filter(function ($movimiento) use ($request) {
+                $fecha = substr((string) $movimiento->fecha, 0, 10);
 
-        return $pdf->stream("Kardex.pdf");
+                return (! $request->k_desde || $fecha >= $request->k_desde)
+                    && (! $request->k_hasta || $fecha <= $request->k_hasta);
+            });
+
+        return compact('movimientos', 'producto');
     }
 
     public function generarExcelProductoSubidoMasivo(Request $request)
@@ -237,7 +359,7 @@ class ReporteController extends Controller
         if ($request->ajax()) {
 
             $fecha     = $request->input('reporte_producto_masivo_fecha');
-            $productos = Producto::where('tipo_producto', 'MASIVO')
+            $productos = Producto::with('categoria')->where('tipo_producto', 'MASIVO')
                 ->whereBetween('created_at', [$fecha . ' 00:00:00', $fecha . ' 23:59:59'])
                 ->get();
 
@@ -252,7 +374,7 @@ class ReporteController extends Controller
             $hoja->getColumnDimension('A')->setWidth(15); // NOMBRE
             $hoja->getColumnDimension('B')->setWidth(25); // SERIE
             $hoja->getColumnDimension('C')->setWidth(25); // SUCURSAL
-            $hoja->getColumnDimension('D')->setWidth(15); // SUB CATEGORIA
+            $hoja->getColumnDimension('D')->setWidth(15); // CATEGORÍA
             $hoja->getColumnDimension('E')->setWidth(20); // PROVEEDOR
             $hoja->getColumnDimension('F')->setWidth(15); // PRECIO COMPRA
             $hoja->getColumnDimension('G')->setWidth(20); // PRECIO VENTA
@@ -269,7 +391,7 @@ class ReporteController extends Controller
             $hoja->setCellValue('A4', "NOMBRE");
             $hoja->setCellValue('B4', "NUMERO DE SERIE");
             $hoja->setCellValue('C4', "SUCURSAL");
-            $hoja->setCellValue('D4', "SUB CATEGORIA");
+            $hoja->setCellValue('D4', "CATEGORÍA");
             $hoja->setCellValue('E4', "PROVEEDOR");
             $hoja->setCellValue('F4', "PRECIO COMPRA");
             $hoja->setCellValue('G4', "PRECIO VENTA");
@@ -330,7 +452,7 @@ class ReporteController extends Controller
                 $movimiento = $producto->movimientos()->where('fecha', $producto->created_at)->first();
 
                 $hoja->setCellValue('C' . $contadorInicio, $movimiento->sucursal->nombre);
-                $hoja->setCellValue('D' . $contadorInicio, $producto->subCategoria->nombre);
+                $hoja->setCellValue('D' . $contadorInicio, $producto->categoria?->nombre);
                 $hoja->setCellValue('E' . $contadorInicio, $producto->proveedor->nombre);
                 $hoja->setCellValue('F' . $contadorInicio, $producto->precio_compra);
                 $hoja->setCellValue('G' . $contadorInicio, $producto->precio_venta);

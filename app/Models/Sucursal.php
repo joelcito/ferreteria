@@ -33,10 +33,6 @@ class Sucursal extends Model
         return $this->hasMany(PuntoVenta::class);
     }
 
-    public function movimientoImportaciones(){
-        return $this->hasMany(MovimientoImportacion::class);
-    }
-
     public function nit(){
         return $this->belongsTo('App\Models\Nit', 'nit_id');
     }

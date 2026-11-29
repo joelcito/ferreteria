@@ -63,14 +63,14 @@
                     @rol(1,2,3,6)
                     <!--begin:Menu item-->
                     <div class="menu-item me-0 me-lg-2">
-                        <a href="{{ route('producto.listadoSerie') }}" class="menu-link">
+                        <a href="{{ route('producto.listado') }}" class="menu-link">
                             <span class="menu-icon">
                                 <i class="ki-duotone ki-abstract-28 fs-2">
                                     <span class="path1"></span>
                                     <span class="path2"></span>
                                 </i>
                             </span>
-                            <span class="menu-title">PROD. SERIE</span>
+                            <span class="menu-title">PRODUCTOS</span>
                         </a>
                     </div>
                     <!--end:Menu item-->

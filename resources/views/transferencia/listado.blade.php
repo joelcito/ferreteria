@@ -71,27 +71,6 @@
                         </div>
                         <input type="hidden" class="form-control form-control-sm" id="carrito" name="carrito">
                     </div>
-                    {{-- <div class="row">
-                        <div class="col-md-3">
-                            <div class="fv-row mb-7">
-                                <label class="required fw-semibold fs-6 mb-2">Producto</label>
-                                <input type="text" class="form-control form-control-sm" id="nombre_prod" name="nombre_prod" @readonly(true)>
-                                <input type="hidden" class="form-control form-control-sm" id="numero_serie_prod" name="numero_serie_prod" @readonly(true)>
-                                <input type="hidden" class="form-control form-control-sm" id="producto_id" name="producto_id">
-                                <input type="hidden" class="form-control form-control-sm" id="cant_maxima" name="cant_maxima">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="fv-row mb-7">
-                                <label class="required fw-semibold fs-6 mb-2">Cantidad</label>
-                                <input type="number" class="form-control form-control-sm" id="cant_prod" name="cant_prod" min="1">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <label class="fw-semibold fs-6 mb-2 text-white">.</label>
-                            <button type="button" class="btn btn-primary btn-sm w-100 btn-icon" title="Adicionar" onclick="adicionarCarrito()"><i class="fa fa-cart-plus"></i></button>
-                        </div>
-                    </div> --}}
                     <div class="row">
                         <div class="col-md-12">
                             <div style="overflow-x: auto;">
@@ -101,7 +80,7 @@
                                         <tr class="text-start text-muted fw-bold fs-7 text-uppercase gs-0">
                                             <th>N°</th>
                                             <th>Producto</th>
-                                            <th>Numero Serie</th>
+                                            <th>Código</th>
                                             <th>Cantidad</th>
                                             <th>Accion</th>
                                         </tr>
@@ -343,7 +322,7 @@
                             results: data.map(function(item) {
                                 return {
                                     id: item.id,
-                                    text: item.nombre+(item.numero_serie ? ' - '+item.numero_serie : '' )+' (Stock: '+item.stock+')' // ajusta según tus campos
+                                    text: item.nombre+(item.codigo ? ' - '+item.codigo : '' )+' (Stock: '+item.stock+')' // ajusta según tus campos
                                 };
                             })
                         };
@@ -394,19 +373,9 @@
             $('.is-invalid').removeClass('is-invalid');
         }
 
-        function limpiar() {
-            /* $('#producto_id').val('');
-            $('#nombre_prod').val('');
-            $('#numero_serie_prod').val('');
-            $('#cant_prod').val('');
-            $('#cant_maxima').val(''); */
-            $('#producto').val(null).trigger('change');
-        }
-
         function modalNuevoTransferencia(){
             limpiarErorres();
 
-            limpiar();
             limpiarCarrito();
 
             $('#de_sucursal_id').val(null).trigger('change');
@@ -415,6 +384,11 @@
         }
 
         function guardarTransferencia(){
+            for (const cantidad of document.querySelectorAll('#datos_tabla input[data-cantidad]')) {
+                if (!cantidad.reportValidity()) return;
+                carrito[Number(cantidad.dataset.cantidad)].cantidad = cantidad.valueAsNumber;
+            }
+            $('#carrito').val(JSON.stringify(carrito));
             let datos = $('#formularioTransferencia').serializeArray();
             $.ajax({
                 url: "{{ route('transferencia.guardarTransferencia') }}",
@@ -474,14 +448,7 @@
                 method: "POST",
                 data: {id: data.id, sucursal_id: $('#de_sucursal_id').val()},
                 success: function (resultado) {
-                    /* limpiar();
-                    $('#producto_id').val(resultado.id);
-                    $('#nombre_prod').val(resultado.nombre);
-                    $('#numero_serie_prod').val(resultado.numero_serie);
-                    $('#cant_maxima').val(resultado.stock);
-                    const numeroInput = document.getElementById("cant_prod");
-                    numeroInput.max = resultado.stock; */
-
+                    if (!resultado) return;
                     agregarOActualizarProducto(resultado);
                     $('#producto').val(null).trigger('change');
                 },
@@ -499,6 +466,7 @@
 
         function limpiarCarrito(){
             carrito = [];
+            $('#carrito').val('[]');
             $('#producto').val(null).trigger('change');
             //$('#btn_generar_container').hide();
             let tabla = $('#datos_tabla');
@@ -509,7 +477,7 @@
 
             let producto_id = prod.id;
             let nombre = prod.nombre;
-            let numero_serie = prod.numero_serie;
+            let codigo = prod.codigo;
             let stock = parseFloat(prod.stock);
 
             // Buscar en carrito
@@ -541,79 +509,49 @@
                 carrito.push({
                     producto_id: producto_id,
                     nombre: nombre,
-                    numero_serie: numero_serie ?? '',
-                    cantidad: 1
+                    codigo: codigo ?? '',
+                    cantidad: 1,
+                    stock: stock
                 });
             }
 
             $('#carrito').val(JSON.stringify(carrito));
             renderizarTabla();
-        }
-
-        function adicionarCarrito() {
-            const producto_id = $('#producto_id').val();
-            const nombre = $('#nombre_prod').val();
-            const numero_serie = $('#numero_serie_prod').val();
-            const cantidad = parseFloat($('#cant_prod').val());
-            const cantMax = parseFloat($('#cant_maxima').val());
-
-            // Validación simple
-            if (!producto_id || isNaN(cantidad)) {
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Error',
-                    text: 'Faltan datos o los valores son incorrectos.',
-                });
-                return;
-            }
-
-            if ( cantidad > cantMax ){
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Error',
-                    text: 'No puede agregar una cantidad superior a la del stock.\nLa cantidad Maxima actual del producto es: '+cantMax,
-                });
-                return;
-            }
-            if ( cantidad <= 0 ){
-                Swal.fire({
-                    icon: 'error',
-                    title: 'Error',
-                    text: 'No puede agregar una cantidad inferior a 1.'
-                });
-                return;
-            }
-
-            // Agregamos el ítem al carrito
-            carrito.push({
-                producto_id,
-                nombre,
-                numero_serie,
-                cantidad,
-            });
-            $('#carrito').val(JSON.stringify(carrito));
-            renderizarTabla();
-            limpiar();
         }
 
         function renderizarTabla() {
-            let tabla = $('#datos_tabla');
-            tabla.empty(); // Limpiar la tabla
+            const tabla = $('#datos_tabla').empty();
 
             carrito.forEach((item, index) => {
-                let fila = `
-                    <tr>
-                        <td>${index + 1}</td>
-                        <td>${item.nombre}</td>
-                        <td>${item.numero_serie}</td>
-                        <td>${item.cantidad}</td>
-                        <td>
-                            <button type="button" class="btn btn-sm btn-danger" onclick="eliminarDelCarrito(${index})">
-                                <i class="fa fa-trash"></i>
-                            </button>
-                        </td>
-                    </tr>
-                `;
+                const fila = $('<tr>');
+                $('<td>').text(index + 1).appendTo(fila);
+                $('<td>').text(item.nombre).appendTo(fila);
+                $('<td>').text(item.codigo).appendTo(fila);
+
+                const cantidad = $('<input>', {
+                    type: 'number',
+                    class: 'form-control form-control-sm',
+                    min: '0.01',
+                    max: item.stock,
+                    step: '0.01',
+                    required: true,
+                    value: item.cantidad,
+                    'data-cantidad': index,
+                    'aria-label': 'Cantidad de ' + item.nombre
+                }).on('input', function () {
+                    if (this.checkValidity()) {
+                        item.cantidad = this.valueAsNumber;
+                    }
+                });
+                $('<td>').append(cantidad).appendTo(fila);
+
+                const quitar = $('<button>', {
+                    type: 'button',
+                    class: 'btn btn-sm btn-danger',
+                    'aria-label': 'Quitar ' + item.nombre
+                }).append($('<i>', {class: 'fa fa-trash'}))
+                  .on('click', () => eliminarDelCarrito(index));
+                $('<td>').append(quitar).appendTo(fila);
                 tabla.append(fila);
             });
         }

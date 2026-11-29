@@ -233,6 +233,12 @@
 @section('js')
     <script src="{{ asset('assets/plugins/custom/datatables/datatables.bundle.js') }}"></script>
     <script>
+        $(document).on('input', '.corte-arqueo', function () {
+            const total = [...document.querySelectorAll('.corte-arqueo')]
+                .reduce((suma, campo) => suma + Number(campo.dataset.corte) * Number(campo.value), 0);
+            $('#monto_cierre').val((total / 100).toFixed(2));
+        });
+
         $.ajaxSetup({
             // definimos cabecera donde estarra el token y poder hacer nuestras operaciones de put,post...
             headers: {

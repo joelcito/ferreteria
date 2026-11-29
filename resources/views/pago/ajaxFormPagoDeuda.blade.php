@@ -51,13 +51,14 @@
                     <option value="EFECTIVO">EFECTIVO</option>
                     <option value="TRANSFERENCIA">TRANSFERENCIA</option>
                     <option value="QR">QR</option>
+                    <option value="TARJETA">TARJETA</option>
                 </select>
             </div>
         </div>
         <div class="col-md-4">
             <div class="fv-row mb-7">
                 <label class="fw-semibold fs-6 mb-2 required">Importe a Pagar</label>
-                <input type="number" class="form-control form-control-sm" id="importe_pago" name="importe_pago" min="1" max="{{ $factura->total - $pagado }}">
+                <input type="number" class="form-control form-control-sm" id="importe_pago" name="importe_pago" min="0.01" step="0.01" value="{{ round($factura->total - $pagado, 2) }}" max="{{ round($factura->total - $pagado, 2) }}">
                 <div class="text-info" id="mensaje-importe_pago"></div>
             </div>
         </div>

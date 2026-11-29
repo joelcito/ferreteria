@@ -11,6 +11,183 @@
     <meta name="csrf-token" content="{{ csrf_token() }}" />
 @endsection
 @section('content')
+    @rol(1,6)
+        <div class="modal fade" id="modalCompraProducto" tabindex="-1" aria-labelledby="tituloCompraProducto" aria-hidden="true">
+            <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                <form method="POST" action="{{ route('producto.guardarCompra') }}" class="modal-content">
+                    @csrf
+                    <div class="modal-header">
+                        <h3 class="modal-title" id="tituloCompraProducto">Ingreso por compra</h3>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if ($errors->compra->any())
+                            <ul class="alert alert-danger ps-8">
+                                @foreach ($errors->compra->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        @endif
+                        <div class="row g-3 mb-4">
+                            <label class="col-md-4">Proveedor
+                                <select name="proveedor_id" class="form-select" required>
+                                    <option value="">Seleccione un proveedor</option>
+                                    @foreach ($proveedores as $proveedor)
+                                        <option value="{{ $proveedor->id }}" @selected(old('proveedor_id') == $proveedor->id)>{{ $proveedor->nombre }} {{ $proveedor->razon_social }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="col-md-4">Sucursal de ingreso
+                                @rol(1)
+                                    <select name="sucursal_id" class="form-select" required>
+                                        <option value="">Seleccione la sucursal</option>
+                                        @foreach ($sucursales as $sucursal)
+                                            <option value="{{ $sucursal->id }}"
+                                                @selected(old('sucursal_id', $sucursales->count() === 1 ? $sucursal->id : null) == $sucursal->id)>
+                                                {{ $sucursal->nombre }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                @else
+                                    <input class="form-control" value="{{ auth()->user()->puntoVenta?->sucursal?->nombre ?? 'Sin sucursal asignada' }}" readonly>
+                                @endrol
+                            </label>
+                            <label class="col-md-4">Observación
+                                <input class="form-control" name="observacion" maxlength="500" value="{{ old('observacion') }}">
+                            </label>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm table-row-bordered align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th scope="col">N.º</th><th scope="col">Código</th><th scope="col">Producto</th>
+                                        <th scope="col">Unidad</th><th scope="col">Cantidad</th><th scope="col">Costo unitario (Bs)</th>
+                                        <th scope="col">Precio de venta A (Bs)</th><th scope="col" class="text-end">Subtotal (Bs)</th>
+                                        <th scope="col"><span class="visually-hidden">Acciones</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="items-compra"></tbody>
+                                <tfoot class="table-light fw-bold">
+                                    <tr>
+                                        <th scope="row" colspan="4">Totales</th>
+                                        <td id="cantidad-total-compra">0</td>
+                                        <td colspan="2" class="text-end">Total de la compra</td>
+                                        <td id="importe-total-compra" class="text-end text-nowrap" aria-live="polite">Bs 0,00</td>
+                                        <td></td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                        <template id="fila-compra">
+                            <tr>
+                                <td data-numero></td>
+                                <td data-codigo></td>
+                                <td style="min-width: 14rem">
+                                    <select data-campo="producto_id" class="form-select form-select-sm" aria-label="Producto" required>
+                                        <option value="">Seleccione</option>
+                                        @foreach ($productosCompra as $producto)
+                                            <option value="{{ $producto->id }}" data-codigo="{{ $producto->codigo }}"
+                                                data-unidad="{{ $producto->unidadMedida?->descripcion }}"
+                                                data-costo="{{ $producto->precio_compra }}" data-venta="{{ $producto->precio_venta }}">
+                                                {{ $producto->codigo }} {{ $producto->nombre }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td data-unidad></td>
+                                <td><input data-campo="cantidad" type="number" min="0.01" step="0.01" class="form-control form-control-sm" aria-label="Cantidad" required></td>
+                                <td><input data-campo="costo" type="number" min="0" step="0.01" class="form-control form-control-sm" aria-label="Costo unitario" required></td>
+                                <td><input data-campo="precio_venta" type="number" min="0" step="0.01" class="form-control form-control-sm" aria-label="Precio de venta A" required></td>
+                                <td data-subtotal class="text-end text-nowrap"></td>
+                                <td><button type="button" class="btn btn-sm btn-light-danger" aria-label="Quitar producto">Quitar</button></td>
+                            </tr>
+                        </template>
+                        <button type="button" class="btn btn-sm btn-light-primary" id="agregar-item-compra">Agregar ítem</button>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                        <button type="submit" class="btn btn-primary">Registrar compra</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script>
+            document.addEventListener('DOMContentLoaded', () => {
+                const items = document.getElementById('items-compra');
+                const template = document.getElementById('fila-compra');
+                const cantidadTotal = document.getElementById('cantidad-total-compra');
+                const importeTotal = document.getElementById('importe-total-compra');
+                const formatoImporte = new Intl.NumberFormat('es-BO', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                const formatoCantidad = new Intl.NumberFormat('es-BO', {maximumFractionDigits: 2});
+                let indice = 0;
+
+                function actualizarTotales() {
+                    let cantidad = 0;
+                    let importe = 0;
+                    [...items.rows].forEach((fila, posicion) => {
+                        const opcion = fila.querySelector('select').selectedOptions[0];
+                        const unidades = Math.round((Number(fila.querySelector('[data-campo="cantidad"]').value) || 0) * 100);
+                        const costo = Math.round((Number(fila.querySelector('[data-campo="costo"]').value) || 0) * 100);
+                        const subtotal = Math.round(unidades * costo / 100);
+                        fila.querySelector('[data-numero]').textContent = posicion + 1;
+                        fila.querySelector('td[data-codigo]').textContent = opcion?.dataset.codigo || '—';
+                        fila.querySelector('td[data-unidad]').textContent = opcion?.dataset.unidad || '—';
+                        fila.querySelector('[data-subtotal]').textContent = formatoImporte.format(subtotal / 100);
+                        cantidad += unidades;
+                        importe += subtotal;
+                    });
+                    cantidadTotal.textContent = formatoCantidad.format(cantidad / 100);
+                    importeTotal.textContent = 'Bs ' + formatoImporte.format(importe / 100);
+                }
+
+                function agregar(datos = {}) {
+                    const fila = template.content.firstElementChild.cloneNode(true);
+                    fila.querySelectorAll('[data-campo]').forEach(campo => {
+                        campo.name = 'items[' + indice + '][' + campo.dataset.campo + ']';
+                        campo.value = datos[campo.dataset.campo] ?? '';
+                    });
+                    indice++;
+                    items.append(fila);
+                }
+
+                const anteriores = Object.values(@json(old('items', [])) || {});
+                (anteriores.length ? anteriores : [{}]).forEach(agregar);
+                actualizarTotales();
+
+                items.addEventListener('change', evento => {
+                    if (!evento.target.matches('[data-campo="producto_id"]')) return;
+                    const opcion = evento.target.selectedOptions[0];
+                    const fila = evento.target.closest('tr');
+                    fila.querySelector('[data-campo="costo"]').value = opcion?.dataset.costo ?? '';
+                    fila.querySelector('[data-campo="precio_venta"]').value = opcion?.dataset.venta ?? '';
+                    actualizarTotales();
+                });
+                items.addEventListener('input', actualizarTotales);
+                items.addEventListener('click', evento => {
+                    const boton = evento.target.closest('button');
+                    if (!boton) return;
+                    boton.closest('tr').remove();
+                    if (!items.rows.length) agregar();
+                    actualizarTotales();
+                });
+                document.getElementById('agregar-item-compra').addEventListener('click', () => {
+                    agregar();
+                    actualizarTotales();
+                });
+
+                @if ($errors->compra->any())
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalCompraProducto')).show();
+                @endif
+            });
+        </script>
+    @endrol
+
+    @if (session('compra_registrada'))
+        <div class="app-container container-xxlg">
+            <div class="alert alert-success" role="status">{{ session('compra_registrada') }}</div>
+        </div>
+    @endif
 
     <!--begin::Modal - Add task-->
     <div class="modal fade" id="modalProducto" tabindex="-1" aria-hidden="true">
@@ -22,19 +199,81 @@
                 </div>
                 <div class="modal-body scroll-y">
                     <form id="formularioProducto">
-                        <input type="hidden" name="id" id="id">
-                        <div class="row">
-                            <div class="col-md-4">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-3">
+                                <label for="codigo">Código de producto</label>
+                                <input type="text" class="form-control form-control-sm" id="codigo" name="codigo">
+                                <div class="text-danger error-message" id="error-codigo"></div>
+                            </div>
+                            <div class="col-md-3">
                                 <div class="fv-row mb-7">
-                                    <label class="required fw-semibold fs-6 mb-2">Nombre</label>
+                                    <label class="required fw-semibold fs-6 mb-2">Descripción producto</label>
                                     <input type="text" class="form-control form-control-sm" id="nombre"
                                         name="nombre">
                                     <div class="text-danger error-message" id="error-nombre"></div>
                                 </div>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-3">
+                                <label for="unidad_medida_id">Unidad de medida</label>
+                                <select class="form-select form-select-sm" id="unidad_medida_id" name="unidad_medida_id">
+                                    <option value="">Seleccione</option>
+                                    @foreach ($unidades as $unidad)
+                                        <option value="{{ $unidad->id }}">{{ $unidad->descripcion }}</option>
+                                    @endforeach
+                                </select>
+                                <div class="text-danger error-message" id="error-unidad_medida_id"></div>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="pais_origen">País de origen</label>
+                                <input type="text" class="form-control form-control-sm" id="pais_origen" name="pais_origen">
+                                <div class="text-danger error-message" id="error-pais_origen"></div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-3">
                                 <div class="fv-row mb-7">
-                                    <label class="fs-6 fw-semibold form-label mb-2 required">Categoria</label>
+                                    <label class="required fw-semibold fs-6 mb-2">Precio Compra</label>
+                                    <input type="number" class="form-control form-control-sm" id="precio_compra"
+                                        name="precio_compra">
+                                    <div class="text-danger error-message" id="error-precio_compra"></div>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="fv-row mb-7">
+                                    <label class="required fw-semibold fs-6 mb-2">Precio A</label>
+                                    <input type="number" class="form-control form-control-sm" id="precio_venta"
+                                        name="precio_venta">
+                                    <div class="text-danger error-message" id="error-precio_venta"></div>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="precio_venta_b">Precio B</label>
+                                <input type="number" class="form-control form-control-sm" id="precio_venta_b" name="precio_venta_b" min="0" step="0.01">
+                                <div class="text-danger error-message" id="error-precio_venta_b"></div>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="precio_venta_c">Precio C</label>
+                                <input type="number" class="form-control form-control-sm" id="precio_venta_c" name="precio_venta_c" min="0" step="0.01">
+                                <div class="text-danger error-message" id="error-precio_venta_c"></div>
+                            </div>
+                        </div>
+                        <input type="hidden" name="id" id="id">
+                        <div class="row">
+                            <div class="col-md-3">
+                                <label for="foto">Foto</label>
+                                <input type="file" accept=".jpg,.jpeg,.png,.webp,.gif,.bmp" class="form-control form-control-sm" id="foto" name="foto">
+                                <div class="form-text">Hasta 32 MB.</div>
+                                <div class="text-danger error-message" id="error-foto"></div>
+                                <img id="foto_producto_actual" alt="Foto del producto" height="80" hidden>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="familia" class="fs-6 fw-semibold form-label mb-2">Familia</label>
+                                <input type="text" class="form-control form-control-sm" id="familia" name="familia" maxlength="100">
+                                <div class="text-danger error-message" id="error-familia"></div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="fv-row mb-7">
+                                    <label class="fs-6 fw-semibold form-label mb-2 required" for="categoria_id">Categoría</label>
                                     <select data-control="select2" data-placeholder="Seleccione"
                                         data-dropdown-parent="#modalProducto" class="form-select form-select-solid fw-bold"
                                         name="categoria_id" id="categoria_id">
@@ -46,36 +285,7 @@
                                     <div class="text-danger error-message" id="error-categoria_id"></div>
                                 </div>
                             </div>
-                            <div class="col-md-4" id="div_subcategoria">
-                                <div class="fv-row mb-7">
-                                    <label class="fs-6 fw-semibold form-label mb-2 required">Sub Categoria</label>
-                                    <select data-control="select2" data-placeholder="Seleccione"
-                                        data-dropdown-parent="#modalProducto" class="form-select form-select-solid fw-bold"
-                                        name="sub_categoria_id" id="sub_categoria_id">
-                                        <option></option>
-                                    </select>
-                                    <div class="text-danger error-message" id="error-sub_categoria_id"></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="row">
-                            <div class="col-md">
-                                <div class="fv-row mb-7">
-                                    <label class="required fw-semibold fs-6 mb-2">Precio Compra</label>
-                                    <input type="number" class="form-control form-control-sm" id="precio_compra"
-                                        name="precio_compra">
-                                    <div class="text-danger error-message" id="error-precio_compra"></div>
-                                </div>
-                            </div>
-                            <div class="col-md">
-                                <div class="fv-row mb-7">
-                                    <label class="required fw-semibold fs-6 mb-2">Precio Venta</label>
-                                    <input type="number" class="form-control form-control-sm" id="precio_venta"
-                                        name="precio_venta">
-                                    <div class="text-danger error-message" id="error-precio_venta"></div>
-                                </div>
-                            </div>
-                            <div class="col-md" id="div_minimo_stock">
+                            <div class="col-md-3">
                                 <div class="fv-row mb-7">
                                     <label class="required fw-semibold fs-6 mb-2">Minimo Stock</label>
                                     <input type="text" class="form-control form-control-sm" id="minimo_stock"
@@ -83,17 +293,8 @@
                                     <div class="text-danger error-message" id="error-minimo_stock"></div>
                                 </div>
                             </div>
-                            <div class="col-md-3">
-                                <div class="form-check">
-                                    <br><br>
-                                    <input class="form-check-input" type="checkbox" value="false" id="accesorio" name="accesorio"/>
-                                    <label class="form-check-label" for="accesorio">
-                                        Accesorio
-                                    </label>
-                                </div>
-                            </div>
                         </div>
-                        <div class="row">
+                        {{-- <div class="row">
                             <div class="col-md-6">
                                 <label class="fw-semibold fs-6 mb-2">Caracteristicas</label>
                                 <textarea class="form-control form-control-sm" name="caracteristicas" id="caracteristicas" cols="30"
@@ -103,7 +304,7 @@
                                 <label class="fw-semibold fs-6 mb-2">Multiuso</label>
                                 <textarea class="form-control form-control-sm" name="multiuso" id="multiuso" cols="30" rows="3"></textarea>
                             </div>
-                        </div>
+                        </div> --}}
                     </form>
                 </div>
                 <div class="modal-footer">
@@ -347,7 +548,7 @@
                     <div class="card-header flex-wrap bg-light-info py-4">
                         <h3
                             class="card-title page-heading d-flex text-gray-900 fw-bold fs-3 flex-column justify-content-center my-0">
-                            LISTADO DE PRODUCTOS SIN SERIE</h3>
+                            PRODUCTOS DE FERRETERÍA</h3>
                         <div class="card-toolbar">
                             <div class="row">
                                 {{-- <div class="col-md-4">
@@ -362,6 +563,12 @@
                                     <a class="btn btn-sm fw-bold btn-primary" onclick="modalNuevoProducto()"><i
                                             class="fa fa-plus"></i>Nuevo Producto</a>
                                 </div>
+                                @endrol
+                                @rol(1,6)
+                                    <div class="col-auto">
+                                        <button type="button" class="btn btn-sm fw-bold btn-light-primary"
+                                            data-bs-toggle="modal" data-bs-target="#modalCompraProducto">Ingreso por compra</button>
+                                    </div>
                                 @endrol
                             </div>
                         </div>
@@ -392,54 +599,8 @@
             }
         })
 
-        const subCategorias = @json($subCategorias);
         $(document).ready(function() {
             ajaxListado();
-
-            //OPCION PARA ACCESORIO
-            $('#accesorio').on('click', function() {
-                if (this.checked) {
-                    this.value = 'true';
-                } else {
-                    this.value = 'false';
-                }
-            });
-
-            $('#categoria_id').on('change', function() {
-                const categoriaId = this.value;
-                const selectSubCategoria = document.getElementById('sub_categoria_id');
-                const divSubCategoria = document.getElementById('div_subcategoria');
-
-                // Limpiar opciones anteriores
-                selectSubCategoria.innerHTML = '<option></option>';
-                if (!categoriaId) {
-                    return;
-                }
-
-                // Filtrar las subcategorías que pertenecen a esta categoría
-                const subcats = subCategorias.filter(sub => sub.categoria_id == categoriaId);
-
-                if (subcats.length > 0) {
-
-                    subcats.forEach(sub => {
-                        const option = document.createElement('option');
-                        option.value = sub.id;
-                        option.text = sub.nombre;
-                        selectSubCategoria.appendChild(option);
-                    });
-                }else{
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Categoria sin SubCategorias',
-                        text: 'Por favor, asegurese que la categoria tiene sub categorias para el correcto registro del nuevo producto.',
-                    });
-                }
-
-                // Resetear Select2 si estás usándolo
-                if ($(selectSubCategoria).hasClass("select2-hidden-accessible")) {
-                    $(selectSubCategoria).val(null).trigger('change');
-                }
-            });
         });
 
         function ajaxListado() {
@@ -473,18 +634,15 @@
             $('#div_select_sucursal').addClass('d-none');
 
             $('#id').val(0);
-            $('#nombre').val('');
+            $('#nombre, #codigo, #pais_origen, #familia, #precio_venta_b, #precio_venta_c, #unidad_medida_id, #foto').val('');
+            $('#foto_producto_actual').prop('hidden', true).removeAttr('src');
             $('#precio_compra').val('');
             $('#precio_venta').val('');
             $('#minimo_stock').val('');
-            $('#numero_imei').val('');
             $('#caracteristicas').val('');
             $('#multiuso').val('');
-            $('#accesorio').prop('checked', false);
-            $('#accesorio').val('false');
             $('#select_sucursal_id').val(null).trigger('change');
-            $('#categoria_id').val(null).trigger('change');
-            $('#sub_categoria_id').val(null).trigger('change');
+            $('#categoria_id, #producto_servicio_id').val(null).trigger('change');
             $('#modalProducto').modal('show')
         }
 
@@ -567,25 +725,8 @@
                 }
             });
 
-            // Seleccionar categoría y subcategoría
-            if (producto.sub_categoria_id) {
-                // Buscar la subcategoría del producto
-                let subcat = subCategorias.find(s => s.id == producto.sub_categoria_id);
-                if (subcat) {
-                    // Seleccionar categoría correspondiente
-                    $('#categoria_id').val(subcat.categoria_id).trigger('change');
-
-                    // Filtrar y cargar subcategorías de esa categoría
-                    let opciones = subCategorias
-                        .filter(s => s.categoria_id == subcat.categoria_id)
-                        .map(s => `<option value="${s.id}">${s.nombre}</option>`)
-                        .join('');
-
-                    $('#sub_categoria_id').html(opciones);
-
-                    // Seleccionar la subcategoría del producto
-                    $('#sub_categoria_id').val(producto.sub_categoria_id).trigger('change');
-                }
+            if (producto.foto) {
+                $('#foto_producto_actual').attr('src', @json(asset('storage')) + '/' + producto.foto).prop('hidden', false);
             }
 
             $('#modalProducto').modal('show');
@@ -846,7 +987,9 @@
         }
 
         function guardarTransferenciaSucursal() {
-            let datos = $('#formularioTransferenciaSucursal').serializeArray();
+            const formulario = $('#formularioTransferenciaSucursal');
+            if (!formulario[0].reportValidity()) return;
+            let datos = formulario.serializeArray();
             $.ajax({
                 url: "{{ route('producto.guardarTransferenciaSucursal') }}",
                 method: "POST",

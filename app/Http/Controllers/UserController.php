@@ -60,16 +60,16 @@ class UserController extends Controller
         if ($request->ajax()) {
 
             $request->validate([
-                'nombres'        => 'required',
-                'ap_paterno'     => 'required',
-                'ap_materno'     => 'required',
-                'cedula'         => 'required',
-                'direccion'      => 'required',
-                'email'          => 'required',
-                'celular'        => 'required',
-                'rol_id'         => 'required',
-                //'punto_venta_id' => 'required',
-                'sucursal_id'    => 'required',
+                'nombres' => 'required',
+                'ap_paterno' => 'required',
+                'ap_materno' => 'required',
+                'cedula' => 'required',
+                'direccion' => 'required',
+                'email' => 'required',
+                'celular' => 'required',
+                'rol_id' => 'required|exists:roles,id,deleted_at,NULL',
+                // 'punto_venta_id' => 'required',
+                'sucursal_id' => 'required',
             ]);
 
             $id             = $request->input('id');
@@ -98,23 +98,47 @@ class UserController extends Controller
                         'cedula' => 'unique:users,cedula'
                     ]);
                 }
-                $usuario = User::find($id);
+                $usuario = User::findOrFail($id);
+                abort_if($usuarioLoguado->rol_id != 1 && ($usuario->rol_id == 1 || $usuario->rol?->nombre === 'CAJERO'), 403);
                 $usuario->usuario_modificador_id = $usuarioLoguado->id;
             }
 
-            $usuario->nombres        = $nombres;
-            $usuario->ap_paterno     = $ap_paterno;
-            $usuario->ap_materno     = $ap_materno;
-            $usuario->cedula         = $cedula;
-            $usuario->direccion      = $direccion;
-            $usuario->email          = $email;
-            $usuario->celular        = $celular;
-            $usuario->rol_id         = $rol_id;
-            $usuario->name           = $nombres . " " . $ap_paterno . " " . $ap_materno;
+            $usuario->nombres = $nombres;
+            $usuario->ap_paterno = $ap_paterno;
+            $usuario->ap_materno = $ap_materno;
+            $usuario->cedula = $cedula;
+            $usuario->direccion = $direccion;
+            $usuario->email = $email;
+            $usuario->celular = $celular;
+            abort_if($usuarioLoguado->rol_id != 1 && (int) $rol_id === 1, 403);
+            $usuario->rol_id = $rol_id;
+            $usuario->name = $nombres.' '.$ap_paterno.' '.$ap_materno;
             if ($punto = PuntoVenta::where('sucursal_id', $sucursal_id)->first()) {
                 $usuario->punto_venta_id = $punto->id;
-                $usuario->save();
-                $data = Respuesta::success(null, "Datos obtenidos correctamente");
+                $data = \Illuminate\Support\Facades\DB::transaction(function () use ($usuario, $punto, $rol_id, $usuarioLoguado) {
+                    $rol = \App\Models\Rol::findOrFail($rol_id);
+                    if ($rol->nombre === 'CAJERO') {
+                        abort_unless($usuarioLoguado->rol_id == 1, 403);
+                        \App\Models\Sucursal::whereKey($punto->sucursal_id)->lockForUpdate()->firstOrFail();
+                        $duplicado = User::where('rol_id', $rol->id)->where('id', '!=', $usuario->id ?? 0)
+                            ->whereHas('puntoVenta', fn ($query) => $query->where('sucursal_id', $punto->sucursal_id))->exists();
+                        if ($duplicado) {
+                            return Respuesta::error(null, 'La sucursal ya tiene un cajero asignado.');
+                        }
+                    }
+                    $usuario->save();
+                    if ($rol->nombre === 'CAJERO') {
+                        $caja = (new \App\Models\Caja)->sacaCajaVigente($punto->sucursal_id);
+                        if ($caja) {
+                            $caja = \App\Models\Caja::where('estado', 'Abierta')->lockForUpdate()->find($caja->id);
+                            if ($caja) {
+                                $caja->update(['usuario_id' => $usuario->id, 'usuario_modificador_id' => $usuarioLoguado->id]);
+                            }
+                        }
+                    }
+
+                    return Respuesta::success(null, 'Datos guardados correctamente.');
+                });
             } else {
                 $data = Respuesta::error(null, "No existe la punto venta del usauario, revisar.");
             }
@@ -131,7 +155,8 @@ class UserController extends Controller
             $id = $request->input('id');
             $usuarioLogueado = Auth::user();
 
-            $usuario = User::find($id);
+            $usuario = User::findOrFail($id);
+            abort_if($usuarioLogueado->rol_id != 1 && ($usuario->rol_id == 1 || $usuario->rol?->nombre === 'CAJERO'), 403);
             $usuario->usuario_eliminador_id = $usuarioLogueado->id;
             $usuario->save();
 
@@ -155,7 +180,8 @@ class UserController extends Controller
             $usuario_id = $request->usuario_id;
             $password = $request->password;
 
-            $usuario = User::find($usuario_id);
+            $usuario = User::findOrFail($usuario_id);
+            abort_if($request->user()->rol_id != 1 && ($usuario->rol_id == 1 || $usuario->rol?->nombre === 'CAJERO'), 403);
             $usuario->password = Hash::make($password);
             $usuario->save();
 

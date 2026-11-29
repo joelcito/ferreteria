@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Utils\Respuesta;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PDF;
@@ -105,33 +106,32 @@ class PagoController extends Controller
 
     public function guardarTipoIngresoSalida(Request $request)
     {
+        $datos = $request->validate([
+            'monto' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'descripcion' => 'required|string|max:255',
+            'tipo' => 'required|in:INGRESO,SALIDA',
+        ]);
+        $usuario = $request->user();
 
-        if ($request->ajax()) {
+        return DB::transaction(function () use ($usuario, $datos) {
+            $vigente = (new Caja)->sacaCajaVigente($usuario->puntoVenta?->sucursal_id);
+            $caja = Caja::where('estado', 'Abierta')->where('usuario_id', $usuario->id)->lockForUpdate()->find($vigente?->id);
+            abort_unless($caja, 403, 'Solo el responsable de la caja abierta puede registrar movimientos.');
 
-            $usuario     = Auth::user();
-            $caja_id     = $request->input('caja_abierto_ingre_cerra');
-            $monto       = $request->input('monto');
-            $descripcion = $request->input('descripcion');
-            $tipo = $request->input('tipo');
+            Pago::create([
+                'usuario_creador_id' => $usuario->id,
+                'caja_id' => $caja->id,
+                'punto_venta_id' => $usuario->punto_venta_id,
+                'monto' => $datos['monto'],
+                'fecha' => now(),
+                'descripcion' => $datos['descripcion'],
+                'apertura_caja' => 'No',
+                'tipo_pago' => 'EFECTIVO',
+                'estado' => $datos['tipo'],
+            ]);
 
-
-            $pago                     = new Pago();
-            $pago->usuario_creador_id = $usuario->id;
-            $pago->caja_id            = $caja_id;
-            $pago->punto_venta_id     = $usuario->punto_venta_id;
-            $pago->monto              = $monto;
-            $pago->fecha              = date('Y-m-d H:i:s');
-            $pago->descripcion        = $descripcion;
-            $pago->apertura_caja      = "No";
-            $pago->tipo_pago          = 'EFECTIVO';
-            $pago->estado             = $tipo;
-
-            $pago->save();
-            $data = Respuesta::success(null, "Datos registrados correctamente");
-        } else {
-            $data = Respuesta::error(null, "Error al obtener los datos");
-        }
-        return $data;
+            return Respuesta::success(null, 'Movimiento registrado correctamente.');
+        });
     }
 
     /*Cuentas por cobrar */
@@ -156,12 +156,12 @@ class PagoController extends Controller
             $user = Auth::user();
             if (in_array($user->rol_id, [1])) {
                 $facturas = Factura::with(['cliente', 'sucursal'])
-                    ->where('estado_pago', 'DEUDA')
+                    ->whereIn('estado_pago', ['PENDIENTE', 'DEUDA'])
                     ->whereNull('estado')
                     ->get();
             } else {
                 $facturas = Factura::with(['cliente', 'sucursal'])
-                    ->where('estado_pago', 'DEUDA')
+                    ->whereIn('estado_pago', ['PENDIENTE', 'DEUDA'])
                     ->whereNull('estado')
                     ->where('sucursal_id', $user->puntoVenta->sucursal_id)
                     ->get();
@@ -182,12 +182,14 @@ class PagoController extends Controller
         if ($request->ajax()) {
             $factura_id = $request->input('factura_id');
 
-            $factura = Factura::with(['cliente', 'sucursal'])->where('id', $factura_id)->first();
+            $factura = Factura::with(['cliente', 'sucursal'])
+                ->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id)
+                ->whereIn('estado_pago', ['PENDIENTE', 'DEUDA'])->whereNull('estado')->findOrFail($factura_id);
             $pagos = Pago::where('factura_id', $factura_id)
-                ->where('estado', 'INGRESO')
+                ->where('estado', 'INGRESO')->whereNull('fecha_anulacion')
                 ->get();
             $pagado = Pago::where('factura_id', $factura_id)
-                ->where('estado', 'INGRESO')
+                ->where('estado', 'INGRESO')->whereNull('fecha_anulacion')
                 ->sum('monto');
 
             $valores = [
@@ -202,55 +204,46 @@ class PagoController extends Controller
 
     public function guardarPagoDeuda(Request $request)
     {
-        if ($request->ajax()) {
+        $datos = $request->validate([
+            'factura_id' => 'required|integer',
+            'tipo_pago' => 'required|in:EFECTIVO,QR,TRANSFERENCIA,TARJETA',
+            'importe_pago' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+        ]);
+        $usuario = $request->user();
+        $punto = $usuario->puntoVenta;
+        abort_unless($punto, 422, 'El usuario necesita una sucursal.');
 
-            $request->validate([
-                'factura_id' => 'required',
-                'tipo_pago' => 'required',
-                'importe_pago' => 'required',
-                'saldo' => 'required',
-            ]);
+        return DB::transaction(function () use ($datos, $usuario, $punto) {
+            $caja = (new Caja)->sacaCajaVigente($punto->sucursal_id);
+            abort_unless($caja, 422, 'Abra la caja de la sucursal para cobrar.');
+            $caja = Caja::where('estado', 'Abierta')->where('usuario_id', $usuario->id)->lockForUpdate()->find($caja->id);
+            abort_unless($caja, 403, 'Solo el responsable de la caja abierta puede cobrar.');
 
-            $factura_id   = $request->input('factura_id');
-            $tipo_pago    = $request->input('tipo_pago');
-            $importe_pago = $request->input('importe_pago');
-            $saldo        = $request->input('saldo');
+            $factura = Factura::where('sucursal_id', $punto->sucursal_id)->whereNull('estado')
+                ->whereIn('estado_pago', ['PENDIENTE', 'DEUDA'])->lockForUpdate()->findOrFail($datos['factura_id']);
+            $saldo = round($factura->total - $factura->pagos()->where('estado', 'INGRESO')->whereNull('fecha_anulacion')->sum('monto'), 2);
+            $monto = (float) $datos['importe_pago'];
+            abort_if($monto > $saldo, 422, 'El monto supera el saldo pendiente.');
 
-            $usuario = Auth::user();
-            $puntoVenta = $usuario->punto_venta;
-            $sucursal = $puntoVenta->sucursal;
-            $caja = new Caja();
-            $cajaAbierta = $caja->sacaCajaVigente($sucursal->id);
+            $pago = new Pago;
+            $pago->usuario_creador_id = $usuario->id;
+            $pago->factura_id = $factura->id;
+            $pago->caja_id = $caja->id;
+            $pago->punto_venta_id = $punto->id;
+            $pago->monto = $monto;
+            $pago->cambio = 0;
+            $pago->fecha = now();
+            $pago->descripcion = 'VENTA';
+            $pago->apertura_caja = 'No';
+            $pago->tipo_pago = $datos['tipo_pago'];
+            $pago->estado = 'INGRESO';
+            $pago->save();
 
-            if ($importe_pago > 0 && $importe_pago <= $saldo) {
-                $nuevo                     = new Pago();
-                $nuevo->usuario_creador_id = $usuario->id;
-                $nuevo->factura_id         = $factura_id;
-                $nuevo->caja_id            = $cajaAbierta->id;
-                $nuevo->punto_venta_id     = $usuario->punto_venta_id;
-                $nuevo->monto              = $importe_pago;
-                $nuevo->cambio             = 0;
-                $nuevo->fecha              = date('Y-m-d H:i:s');
-                $nuevo->descripcion        = 'VENTA';
-                $nuevo->apertura_caja      = 'No';
-                $nuevo->tipo_pago          = $tipo_pago;
-                $nuevo->estado             = 'INGRESO';
-                $nuevo->save();
+            $factura->estado_pago = $monto === $saldo ? 'PAGADO' : 'DEUDA';
+            $factura->save();
 
-                if (($saldo - $importe_pago) == 0) {
-                    $factura = Factura::find($factura_id);
-                    $factura->estado_pago = 'PAGADO';
-                    $factura->save();
-                }
-
-                $data = Respuesta::success(null, "Datos obtenidos correctamente");
-            } else {
-                $data = Respuesta::error(null, "El monto ingresado supera al saldo pendiente");
-            }
-        } else {
-            $data = Respuesta::error(null, "Error en registro de datos.");
-        }
-        return $data;
+            return Respuesta::success(null, 'Cobro registrado correctamente.');
+        }, 3);
     }
 
     public function guardaEdicionPago(Request $request)
@@ -262,7 +255,8 @@ class PagoController extends Controller
             $descripcion_edicion_pago = $request->input('descripcion_edicion_pago');
             $usuario                  = Auth::user();
 
-            $pago                         = Pago::find($pago_id);
+            $pago = Pago::findOrFail($pago_id);
+            abort_if($pago->factura_id || $pago->apertura_caja === 'Si' || Caja::find($pago->caja_id)?->estado !== 'Abierta', 422, 'Este movimiento requiere una reversión registrada.');
             $pago->usuario_modificador_id = $usuario->id;
             $montoAntiguo                 = $pago->monto;
             $pago->monto                  = $monto_pago;
@@ -304,8 +298,9 @@ class PagoController extends Controller
             $pago_id     = $request->input('pago');
             $descripcion = $request->input('descripcion');
 
-            $pago        = Pago::find($pago_id);
-            $usuario     = Auth::user();
+            $pago = Pago::findOrFail($pago_id);
+            abort_if($pago->factura_id || $pago->apertura_caja === 'Si' || Caja::find($pago->caja_id)?->estado !== 'Abierta', 422, 'Este movimiento requiere una reversión registrada.');
+            $usuario = Auth::user();
 
             $pago->usuario_eliminador_id = $usuario->id;
             $pago->fecha_anulacion       = date('Y-m-d H:i:s');
@@ -500,7 +495,7 @@ class PagoController extends Controller
             $fecha_fin   = $request->input('fecha_fin');
             $usuario_id  = $request->input('usuario_id');
 
-            $query = Pago::with('factura')->select();
+            $query = Pago::with(['factura', 'usuario', 'puntoVenta.sucursal'])->whereNull('pagos.fecha_anulacion');
 
             if ($sucursal_id != null) {
                 $sucursal      = Sucursal::find($sucursal_id);
@@ -524,7 +519,7 @@ class PagoController extends Controller
                 $query->where('pagos.usuario_creador_id', $usuario_id);
             }
 
-            $pagos = $query->orderBy('pagos.id', 'desc')->get();
+            $pagos = $query->orderBy('pagos.fecha')->orderBy('pagos.id')->get();
 
             // Generar el PDF, configurando la orientación y el tamaño
             $pdf = PDF::loadView('pago.pdf.generaPdfPago', compact('pagos'))

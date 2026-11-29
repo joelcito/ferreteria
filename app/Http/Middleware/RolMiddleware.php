@@ -18,7 +18,7 @@ class RolMiddleware
     {
         $user = Auth::user();
 
-        if (!$user || !in_array($user->rol_id, $roles)) {
+        if (! $user || (! in_array($user->rol_id, $roles) && ! in_array($user->rol?->nombre, $roles, true))) {
             abort(403, 'Acceso denegado: No tienes permisos para esta ruta.');
         }
 

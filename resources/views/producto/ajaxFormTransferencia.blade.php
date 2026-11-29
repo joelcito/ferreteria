@@ -40,7 +40,7 @@
         <div class="col-md">
             <div class="fv-row mb-7">
                 <label class="required fw-semibold fs-6 mb-2">Salida</label>
-                <input type="number" min="1" class="form-control form-control-sm" id="salida" name="salida" step="any">
+                <input type="number" min="0.01" class="form-control form-control-sm" id="salida" name="salida" value="1" step="0.01" required>
                 <div class="text-info" id="mensaje-salida"></div>
             </div>
         </div>

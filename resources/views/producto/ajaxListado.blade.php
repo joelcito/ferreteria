@@ -22,24 +22,35 @@
     <table class="table align-middle table-row-dashed fs-7 gy-5" id="kt_table_users">
         <thead>
             <tr class="text-start text-muted fw-bold fs-8 text-uppercase gs-0">
-                <th>Nombre</th>
+                <th>Foto</th>
+                <th>Código</th><th>Descripción</th><th>Unidad</th><th>Categoría</th><th>Familia</th>
                 <th>Precio Compra</th>
-                <th>Precio Venta</th>
+                <th>Precio A</th><th>Precio B</th><th>Precio C</th>
                 <th>Minimo Stock</th>
-                <th>Caracteristicas</th>
-                <th>Multiuso</th>
+                {{-- <th>Caracteristicas</th>
+                <th>Multiuso</th> --}}
                 <th>Actions</th>
             </tr>
         </thead>
         <tbody class="text-gray-600 fw-semibold">
             @forelse ( $productos as $prod)
                 <tr>
-                    <td>{{ $prod->nombre }}</td>
+                    <td>
+                        @if ($prod->foto)
+                            <a href="{{ asset('storage/' . $prod->foto) }}" target="_blank" rel="noopener" aria-label="Ver foto de {{ $prod->nombre }}">
+                                <img src="{{ asset('storage/' . $prod->foto) }}" alt="{{ $prod->nombre }}"
+                                    width="56" height="56" loading="lazy" class="rounded" style="object-fit: contain;">
+                            </a>
+                        @else
+                            <span class="text-muted">Sin foto</span>
+                        @endif
+                    </td>
+                    <td>{{ $prod->codigo }}</td><td>{{ $prod->nombre }}</td><td>{{ $prod->unidadMedida?->descripcion }}</td><td>{{ $prod->categoria?->nombre }}</td><td>{{ $prod->familia }}</td>
                     <td>{{ $prod->precio_compra }}</td>
-                    <td>{{ $prod->precio_venta }}</td>
+                    <td>{{ $prod->precio_venta }}</td><td>{{ $prod->precio_venta_b }}</td><td>{{ $prod->precio_venta_c }}</td>
                     <td>{{ $prod->minimo_stock }}</td>
-                    <td>{{ $prod->caracteristicas }}</td>
-                    <td>{{ $prod->multiuso }}</td>
+                    {{-- <td>{{ $prod->caracteristicas }}</td>
+                    <td>{{ $prod->multiuso }}</td> --}}
                     <td>
                         <div class="btn-group">
                             <button type="button" class="btn btn-sm btn-info dropdown-toggle" data-bs-toggle="dropdown"
@@ -48,7 +59,7 @@
                             </button>
                             <ul class="dropdown-menu dropdown-menu-end dropdown-menu-lg-start">
                                 {{-- <li><button class="dropdown-item" type="button" onclick="obtenerReporte({{ json_encode($prod) }})"><i class="fa fa-file-pdf"></i> Reportes</button></li> --}}
-                                @rol(1)
+                                @rol(1,6)
                                 <li><button class="dropdown-item" type="button" onclick="adicionarStockSucursal({{ json_encode($prod) }})"><i class="fa fa-calendar-plus"></i> Stock-Sucursal</button></li>
                                 <li><button class="dropdown-item" type="button" onclick="transferenciaSucursal({{ json_encode($prod) }})"><i class="fa fa-arrow-right"></i> Transferencia</button></li>
                                 @endrol

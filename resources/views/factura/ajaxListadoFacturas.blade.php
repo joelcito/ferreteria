@@ -10,9 +10,11 @@
                 <th>Estado</th>
                 <th>Monto</th>
                 <th>Cliente</th>
-                <th>Numero</th>
+                <th>Venta</th>
+                <th>Factura</th>
+                <th>Observaciones</th>
                 <th>Usuario Registro</th>
-                <th>Actions</th>
+                <th>Desglosar / Acciones</th>
             </tr>
         </thead>
         <tbody class="text-gray-600 fw-semibold">
@@ -49,7 +51,7 @@
                         @if ($fac->estado_pago == 'PAGADO')
                         <span class="badge badge-success">PAGADO</span>
                         @else
-                        <span class="badge badge-warning">DEUDA</span>
+                        <span class="badge badge-warning">{{ $fac->estado_pago === "PENDIENTE" ? "PENDIENTE DE COBRO" : "DEUDA" }}</span>
                         @endif
                     </td>
                     <td>
@@ -73,11 +75,23 @@
                             @endif
                         @endif
                     </td>
+                    <td>{{ $fac->numero_factura ?? '?' }}</td>
+                    <td>{{ $fac->descripcion }}</td>
                     <td>
-                        {{ $fac->usuarioCreador->nombres . ' ' . $fac->usuarioCreador->ap_paterno." ".$fac->usuarioCreador->ap_materno }}
+                        {{ $fac->usuarioCreador?->nombres . ' ' . $fac->usuarioCreador?->ap_paterno." ".$fac->usuarioCreador?->ap_materno }}
                     </td>
 
                     <td>
+                        @if ($fac->detalles->isNotEmpty())
+                            <details>
+                                <summary>Desglosar</summary>
+                                <ul class="mb-1">
+                                    @foreach ($fac->detalles as $detalle)
+                                        <li>{{ $detalle->cantidad }} · {{ $detalle->nombre_producto ?? $detalle->producto?->nombre }} · Bs {{ $detalle->importe }}</li>
+                                    @endforeach
+                                </ul>
+                            </details>
+                        @endif
                         @if ($fac->facturado == 'Si')
                             @if ($fac->uso_cafc == 'Si')
                                 <a href="{{ $url_verifica_factura . '?nit=' . $nitEmpresa . '&cuf=' . $fac->cuf . '&numero=' . $fac->numero_cafc . '&t=2' }}"
@@ -116,7 +130,6 @@
                                 <a href="{{ url('factura/imprimeReciboSinPrecio', [$fac->id]) }}" target="_blank" class="btn btn-warning btn-sm btn-icon tamanio_boton" title="Imprime Recibo Sin precio"><i class="fa fa-file-pdf"></i></a>
                                 <a href="{{ url('factura/imprimeRecibo', [$fac->id]) }}" target="_blank" class="btn btn-info btn-sm btn-icon tamanio_boton" title="Imprime Recibo"><i class="fa fa-file-pdf"></i></a>
                                 @rol(1)
-                                    <button class="btn btn-icon btn-sm btn-dark tamanio_boton" title="Cambiar Producto" onclick="modalCambioProducto('{{ $fac->id }}')"><i class="fa fa-ear-deaf"></i></button>
                                     <button class="btn btn-danger btn-sm btn-icon tamanio_boton" onclick="anularRecibo('{{ $fac->numero_recibo }}', '{{ $fac->id }}')"><i class="fa fa-trash"></i></button>
                                 @endrol
                             @else

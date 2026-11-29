@@ -137,46 +137,27 @@
             </tr>
         </tbody>
     </table>
-    @php
-        $detalles = $factura->detalles;
-        $totalSumaSubTotales = 0;
-    @endphp
-
     <table class="table">
-        <thead>
-            <tr>
-                <th @if ($titulo == 'Cotizacion') colspan="2" @endif>DETALLE</th>
-                @if ($titulo == 'Recibo') <th>SERIE</th>  @endif
-                <th>ACCESORIO</th>
-                <th>GARANTIA (Meses)</th>
-                <th>CANT.</th>
-                <th>CARACTERISTICAS</th>
-            </tr>
-        </thead>
+        <thead><tr><th>CÓDIGO</th><th>DESCRIPCIÓN</th><th>CANTIDAD</th><th>CARACTERÍSTICAS</th></tr></thead>
         <tbody>
-            @foreach ($detalles as $d)
-                @php
-                    $totalSumaSubTotales = $totalSumaSubTotales + ((float)$d->total - (float)$d->descuento);
-                @endphp
-                <tr>
-                    <td @if ($titulo == 'Cotizacion') colspan="2" @endif>{{ $d->nombre_producto }}</td>
-                    @if ($titulo == 'Recibo') <td>{{ $d->producto->numero_serie }}</td> @endif
-                    <td>
-                        @if ($d->accesorios)
-                            @php
-                                $accesorios = collect(json_decode($d->accesorios, true));
-                                $accesoriosAgrupados = $accesorios->groupBy('id');
-                            @endphp
-                            @foreach ($accesoriosAgrupados as $grupo)
-                                {{ $grupo->first()['nombre'] }} : {{ $grupo->count() }} <br>
-                            @endforeach
-                        @endif
-                    </td>
-                    <td>{{ $d->producto->garantia_venta }}</td>
-                    <td>{{ $d->cantidad }}</td>
-                    <td>{{ $d->producto->caracteristicas }}</td>
-                </tr>
-            @endforeach
+        @foreach ($factura->detalles as $d)
+            <tr>
+                <td>{{ $d->producto?->codigo ?? '' }}</td>
+                <td>
+                    {{ $d->nombre_producto ?? $d->producto?->nombre }}
+                    @if (!empty($d->numero_serie ?? $d->producto?->numero_serie ?? null))
+                        <br><small>Serie: {{ $d->numero_serie ?? $d->producto?->numero_serie ?? null }}</small>
+                    @endif
+                    @if ($d->accesorios)
+                        @foreach (collect(json_decode($d->accesorios, true))->groupBy('id') as $grupo)
+                            <br><small>{{ $grupo->first()['nombre'] }} × {{ $grupo->count() }}</small>
+                        @endforeach
+                    @endif
+                </td>
+                <td>{{ $d->cantidad }}</td>
+                <td>{{ $d->producto?->caracteristicas }}</td>
+            </tr>
+        @endforeach
         </tbody>
     </table>
 

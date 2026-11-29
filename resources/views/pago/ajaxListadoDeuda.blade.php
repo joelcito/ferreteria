@@ -9,7 +9,7 @@
                 <th>Razon Social</th>
                 <th>Nit</th>
                 <th>N° Factura/Recibo</th>
-                <th>Fecha</th>
+                <th>Fecha</th><th>Estado</th><th>Importe</th>
                 <th>Acciones</th>
             </tr>
         </thead>
@@ -29,7 +29,7 @@
                         @endif
                         {{-- {{ $factura->numero_factura ?? $factura->numero_recibo }} --}}
                     </td>
-                    <td>{{ $factura->fecha }}</td>
+                    <td>{{ $factura->fecha }}</td><td>{{ $factura->estado_pago }}</td><td>{{ $factura->total }}</td>
                     <td>
                         <button class="btn btn-icon btn-sm btn-info btn-circle" title="Registrar Pago" onclick="registrarPago({{ json_encode($factura) }})"><i class="fa fa-dollar"></i></button>
                     </td>

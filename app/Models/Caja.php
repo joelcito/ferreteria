@@ -11,6 +11,10 @@ class Caja extends Model
     use HasFactory, SoftDeletes;
     protected $table = 'cajas';
 
+    public const CORTES = [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10];
+
+    protected $casts = ['arqueo' => 'array'];
+
     protected $fillable = [
         'usuario_creador_id',
         'usuario_modificador_id',

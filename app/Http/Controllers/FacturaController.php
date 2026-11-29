@@ -30,9 +30,7 @@ use App\Models\MotivoAnulacion;
 use App\Models\DependeActividad;
 use App\Models\ProductoServicio;
 use Illuminate\Support\Facades\DB;
-use App\Models\ProductoImportacion;
 use Illuminate\Support\Facades\Auth;
-use App\Models\MovimientoImportacion;
 use App\Models\TipoDocumentoIdentidad;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -52,44 +50,64 @@ class FacturaController extends Controller
     protected $celular;
     protected $cafc;
 
-    public function formulario(Request $request) {
+    public function formulario(Request $request, ?Cotizacion $cotizacion = null)
+    {
+        $usuario = $request->user();
+        $sucursal = $usuario->puntoVenta?->sucursal;
+        abort_unless($sucursal, 422, 'El usuario necesita una sucursal.');
+        abort_if($cotizacion && ($cotizacion->factura_id || $cotizacion->sucursal_id != $sucursal->id), 403);
 
-        $usuario    = Auth::user();
-        $puntoVenta = $usuario->puntoVenta;
-        $sucursal   = $puntoVenta->sucursal;
+        $servicios = Producto::query()->whereNull('productos.numero_serie')
+            ->leftJoin('unidad_medidas', 'unidad_medidas.id', '=', 'productos.unidad_medida_id')
+            ->join('movimientos', 'movimientos.producto_id', '=', 'productos.id')
+            ->where('movimientos.sucursal_id', $sucursal->id)
+            ->whereNull('movimientos.deleted_at')
+            ->where(fn ($q) => $q->whereNull('productos.estado_producto')->orWhereNotIn('productos.estado_producto', ['VENDIDO', 'EN SOPORTE', 'DE BAJA']))
+            ->select('productos.id', 'productos.codigo', 'productos.nombre', 'productos.precio_venta',
+                'productos.precio_venta_b', 'productos.precio_venta_c', 'unidad_medidas.descripcion as unidad')
+            ->selectRaw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) as stock')
+            ->groupBy('productos.id', 'unidad_medidas.descripcion')
+            ->orderBy('productos.nombre')->get();
 
-        $servicios = Producto::select('productos.id', 'productos.nombre', 'productos.precio_venta', 'productos.numero_serie', 'productos.garantia')
-                            ->join('movimientos', 'movimientos.producto_id', '=', 'productos.id')
-                            ->selectRaw('SUM(movimientos.ingreso) - SUM(movimientos.salida) as stock')
-                            ->where('productos.estado_producto', '!=', 'VENDIDO')
-                            ->where('productos.estado_producto', '!=', 'EN SOPORTE')
-                            ->where('productos.estado_producto', '!=', 'DE BAJA')
-                            ->where('movimientos.sucursal_id', $sucursal->id)
-                            ->whereNull('movimientos.deleted_at')
-                            ->groupBy('productos.id', 'productos.nombre')
-                            ->get();
-                            // dd(count($servicios));
-                            // ->toSql();
-                            // dd($servicios, $sucursal->id);
+        $datosCotizacion = $cotizacion ? json_decode($cotizacion->cotizacion, true) ?? [] : [];
+        $cliente = $cotizacion?->cliente()->first();
 
-        $qrs = QrBanco::all();
+        return view('factura.formulario', compact('servicios', 'usuario', 'sucursal', 'cotizacion', 'datosCotizacion', 'cliente'));
+    }
 
-        // PARA VERIFICAR LA CAJA
-        $caja = new Caja();
-        $cajaAbierta = $caja->sacaCajaVigente($sucursal->id);
+    public function existenciasSucursales(Producto $producto, Request $request)
+    {
+        abort_unless($producto->numero_serie === null, 404);
+        $sucursal = $request->user()->puntoVenta?->sucursal_id;
 
-        $tipoPagos = QrBanco::all();
-
-        // SACAMOS A LOS VENDEDORES
-        // $vendedores = User::where('rol_id', 2)->get();
-        $vendedores = User::all();
-
-        return view('factura.formulario')->with(compact('servicios', 'qrs', 'cajaAbierta', 'usuario', 'tipoPagos', 'vendedores'));
-
+        return Sucursal::where('sucursales.id', '!=', $sucursal)->where('sucursales.tipo', 'VENTA')
+            ->leftJoin('movimientos', fn ($join) => $join->on('movimientos.sucursal_id', '=', 'sucursales.id')
+                ->where('movimientos.producto_id', $producto->id)->whereNull('movimientos.deleted_at'))
+            ->select('sucursales.nombre')
+            ->selectRaw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) as stock')
+            ->groupBy('sucursales.id', 'sucursales.nombre')->orderBy('sucursales.nombre')->get();
     }
 
     public function ajaxListadoClientesBusqueda(Request $request){
         if($request->ajax()){
+
+            if ($request->has('termino')) {
+                $termino = trim((string) $request->input('termino'));
+                $clientes = Cliente::query()->when($termino !== '', fn ($q) => $q->where(function ($q) use ($termino) {
+                    foreach (preg_split('/\\s+/', $termino, -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+                        $q->where(fn ($q) => $q->where('nombres', 'like', "%$palabra%")
+                            ->orWhere('ap_paterno', 'like', "%$palabra%")->orWhere('ap_materno', 'like', "%$palabra%")
+                            ->orWhere('razon_social', 'like', "%$palabra%")->orWhere('cedula', 'like', "%$palabra%")
+                            ->orWhere('nit', 'like', "%$palabra%"));
+                    }
+                }))->latest('id')->limit(20)->get();
+
+                return response()->json(['results' => $clientes->map(fn ($cliente) => [
+                    'id' => $cliente->id,
+                    'text' => (trim("$cliente->nombres $cliente->ap_paterno $cliente->ap_materno") ?: $cliente->razon_social)
+                        . (($cliente->cedula ?? $cliente->nit) ? ' · ' . ($cliente->cedula ?? $cliente->nit) : ''),
+                ])]);
+            }
 
             $query = Cliente::select('*');
 
@@ -147,108 +165,59 @@ class FacturaController extends Controller
     }
 
     public function emitirDocumento(Request $request){
-        $tipo = $request->input('tipo'); // RECIBO | COTIZACION
-
-        DB::beginTransaction();
-
-        try {
-
-            if ($tipo === 'RECIBO') {
-                return $this->emitirRecibo($request);
-            }
-
-            if ($tipo === 'COTIZACION') {
-                return $this->emitirCotizacion($request);
-            }
-
-            throw new \Exception("Tipo inválido");
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return Respuesta::error(null, $e->getMessage());
-        }
+        return match ($request->input('tipo')) {
+            'RECIBO' => $this->emitirRecibo($request),
+            'COTIZACION' => $this->emitirCotizacion($request),
+            default => Respuesta::error(null, 'Tipo de documento inválido'),
+        };
     }
 
     public function emitirRecibo(Request $request){
+        $this->validarCarritoFerreteria($request);
 
-        if($request->ajax()){
-            try {
+        $usuario = $request->user();
+        $punto_venta_objeto = $usuario->puntoVenta;
+        abort_unless($punto_venta_objeto?->sucursal, 422, 'El usuario necesita una sucursal.');
+        $sucursal_objeto = $punto_venta_objeto->sucursal;
+        $sucursal_id = $sucursal_objeto->id;
+        $punto_venta_id = $punto_venta_objeto->id;
+        $carroVentas = $request->input('carrito');
+        $cliente_id = $request->input('cliente_id');
+        $descripcion = $request->input('descripcion');
+        $es_cotizacion = $request->input('es_cotizacion');
 
-                // dd($request->all());
-
-                $usuario                   = Auth::user();
-
-                $punto_venta_objeto        = $usuario->punto_venta;
-                $punto_venta_id            = $punto_venta_objeto->id;
-                $sucursal_objeto           = $punto_venta_objeto->sucursal;
-                $sucursal_id               = $sucursal_objeto->id;
-                $carroVentas               = $request->input('carrito');
-                $carritoAccesorio          = $request->input('carritoAccesorio');
-                $cliente_id                = $request->input('cliente_id');
-                $descuento_adicional       = $request->input('descuento_adicional');
-                $monto_total               = (float)$request->input('monto_total');
-                $tipo_pago_pagado          = $request->input('tipo_pago_pagado');
-                $realizo_pago              = $request->input('realizo_pago');
-                $monto_total_pagado        = (float)$request->input('monto_total_pagado');
-                $monto_pagado              = (float)$request->input('monto_pagado');
-                $cambio_pagado             = (float)$request->input('cambio_pagado');
-                $qr_banco_id               = $request->input('qr_banco_id');
-                $descripcion               = $request->input('descripcion');
-                $usuario_vendedor_id       = $request->input('vendedor');
-
-                $tipo_pago_pagado_recibo_2 = $request->input('tipo_pago_pagado_2');
-                $monto_pagado_recibo_2     = (float)$request->input('monto_pagado_2');
-                $cambio_pagado_recibo_2    = (float)$request->input('cambio_pagado_2');
-                $es_cotizacion             = isset($request->es_cotizacion) ? $request->es_cotizacion : null;
-
-                // dd($es_cotizacion);
-
-                // if($descuento_adicional > 0){
-                //     $totalSubTotales = 0;
-                //     foreach ($carroVentas as $item)
-                //         $totalSubTotales += (float) $item['subTotal'];
-
-                //     $descuento_adicional = $totalSubTotales - $monto_total;
-
-                // }
-
-                // PREGUNTAMOS POR LA CAJA
-                $caja = new Caja();
-                $cajaAbierta = $caja->sacaCajaVigente($sucursal_objeto->id);
-                if($cajaAbierta == null){
-                    $data['estado'] = "RECHAZADA";
-                    $data['text'] = 'NO SE ENCONTRO UN CAJA ABIERTA';
-                    return $data;
-                }
-
-                // VERIFICAMOS SI PAGO LA TOTALIDAD O NO
-                $precio1 = $monto_pagado - $cambio_pagado;
-                $precio2 = $monto_pagado_recibo_2 - $cambio_pagado_recibo_2;
-
-                // dd(
-                //     $precio1,
-                //     $precio2,
-                //     $monto_total_pagado,
-                //     (($precio1 + $precio2) != $monto_total_pagado),
-                //     $request->all()
-                // );
-
-                // if(($precio1 + $precio2) != $monto_total_pagado){
-                //     $data['estado'] = false;
-                //     $data['text']   = 'EL DEBE CANCELAR EN SU TOTALIDAD EL PRECIO DE VENTA';
-                //     return $data;
-                // }
-
+        try {
+            return DB::transaction(function () use (
+                $usuario, $punto_venta_objeto, $punto_venta_id, $sucursal_objeto, $sucursal_id,
+                $carroVentas, $cliente_id, $descripcion, $es_cotizacion
+            ) {
+                Sucursal::whereKey($sucursal_id)->lockForUpdate()->firstOrFail();
+                $productos = Producto::whereNull('numero_serie')->whereIn('id', array_column($carroVentas, 'servicio_id'))
+                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
                 $idDetalles = array();
-
-                //================================== COMENZAMOS LA TRANSACCION ==================================
-                DB::beginTransaction();
-
+                $monto_total = 0;
                 // ----------------- AGREGAMOS EN L ATABLA DETALLES -----------------
                 // dd($carroVentas[0]['servicio_id']);
                 foreach($carroVentas as $key => $item){
 
-                    $servicio = Producto::find($item['servicio_id']);
+                    $servicio = $productos->get($item['servicio_id']);
+                    if (! $servicio || in_array($servicio->estado_producto, ['VENDIDO', 'DE BAJA', 'EN SOPORTE'])) {
+                        throw new \DomainException('El producto no está disponible para venta de ferretería.');
+                    }
+                    $lista = $item['lista_precio'] ?? 'A';
+                    $base = match ($lista) {
+                        'B' => $servicio->precio_venta_b,
+                        'C' => $servicio->precio_venta_c,
+                        default => $servicio->precio_venta,
+                    };
+                    if ($base === null || (float) $item['precio'] < (float) $base) {
+                        throw new \DomainException('El precio de '.$servicio->nombre.' no puede ser inferior al de la lista elegida.');
+                    }
+                    $importe = round($item['precio'] * $item['cantidad'], 2);
+                    $monto_total += $importe;
+                    if ($monto_total > 9999999999.99) {
+                        throw new \DomainException('El total de la venta excede el importe permitido.');
+                    }
 
                     $detalle                        = new Detalle();
                     $detalle->usuario_creador_id    = $usuario->id;
@@ -257,71 +226,25 @@ class FacturaController extends Controller
                     $detalle->cliente_id            = $cliente_id;
                     $detalle->producto_id           = $item['servicio_id'];
                     $detalle->nombre_producto       = $servicio->nombre;
-                    $detalle->descripcion_adicional = $item['descripcion_adicional'];
-                    $detalle->numero_serie          = $item['numero_serie'];
-                    $detalle->numero_imei           = $item['numero_imei'];
-                    $detalle->precio                = $item['precio'];
-                    $detalle->cantidad              = $item['cantidad'];
-                    $detalle->descuento             = $item['descuento'];
-                    $detalle->total                 = $item['total'];
-                    $detalle->importe               = $item['subTotal'];
-                    $detalle->fecha                 = date('Y-m-d H:i:s');
-                    $detalle->estado                = 'Parapagar';
+                    $detalle->descripcion_adicional = $item['descripcion_adicional'] ?? null;
+                    $detalle->precio = $item['precio'];
+                    $detalle->cantidad = $item['cantidad'];
+                    $detalle->descuento = 0;
+                    $detalle->total = $importe;
+                    $detalle->importe = $importe;
+                    $detalle->lista_precio = $lista;
+                    $detalle->costo_unitario = $servicio->precio_compra;
+                    $detalle->fecha = date('Y-m-d H:i:s');
+                    $detalle->estado = 'Parapagar';
                     $detalle->save();
-
-                    // DE AQUI VEREMOS LOS ACCESORIOS QUE TIENE
-                    if (isset($carritoAccesorio[$item['servicio_id']])) {
-                        $accesorios          = $carritoAccesorio[$item['servicio_id']];  // array de accesorios del producto
-                        $detalle->accesorios = $accesorios;
-                        $detalle->save();
-
-                        foreach ($accesorios as $key => $accesorio) {
-
-                            //VERIFICAMOS QUE EXISTA EN ALMACEN ANTES DE CONTINUAR
-                            $cantidad_almacen = $this->cantidadStockEmpresa($sucursal_id, $accesorio['id']);
-
-                            if($cantidad_almacen->estado){
-                                if(1 > $cantidad_almacen->data['cantidad']){
-                                    DB::rollBack();
-                                    $productoServicio = Producto::find($accesorio['id']);
-                                    $data = Respuesta::error(null, 'Cantidad Solicitada 1, cantidad en almacen '.$cantidad_almacen['cantidad'].' del producto '.$productoServicio->descripcion);
-                                    return $data;
-                                }
-                            }else{
-                                $data = $cantidad_almacen;
-                                DB::rollBack();
-                                return $data;
-                            }
-
-                            // AGREGAMOS LOS MOVIMIENTOS
-                            $movimientoAccesorio                     = new Movimiento();
-                            $movimientoAccesorio->usuario_creador_id = $usuario->id;
-                            $movimientoAccesorio->sucursal_id        = $sucursal_objeto->id;
-                            $movimientoAccesorio->producto_id        = $accesorio['id'];
-                            $movimientoAccesorio->detalle_id         = $detalle->id;
-                            $movimientoAccesorio->salida             = 1;
-                            $movimientoAccesorio->ingreso            = 0;
-                            $movimientoAccesorio->fecha              = date('Y-m-d H:i:s');
-                            $movimientoAccesorio->descripcion        = "VENTA | ACCESORIO";
-                            $movimientoAccesorio->save();
-                        }
-                    }
 
                     //VERIFICAMOS QUE EXISTA EN ALMACEN ANTES DE CONTINUAR
                     $cantidad_almacen = $this->cantidadStockEmpresa($sucursal_id, $item['servicio_id']);
 
                     // dd($cantidad_almacen, $sucursal_id, $item['servicio_id']);
 
-                    if($cantidad_almacen->estado){
-                        if($item['cantidad'] > $cantidad_almacen->data['cantidad']){
-                            DB::rollBack();
-                            $data = Respuesta::error(null, 'Cantidad Solicitada '.$item['cantidad'].', cantidad en almacen '.$cantidad_almacen['cantidad'].' del producto '.$servicio->descripcion);
-                            return $data;
-                        }
-                    }else{
-                        $data = $cantidad_almacen;
-                        DB::rollBack();
-                        return $data;
+                    if (! $cantidad_almacen->estado || $item['cantidad'] > $cantidad_almacen->data['cantidad']) {
+                        throw new \DomainException('Stock insuficiente para '.$servicio->nombre);
                     }
 
                     //AQUI LO MOVEREMOS LOS DETALLES PARA NO HACER OTRO FOR ABAJO
@@ -337,20 +260,8 @@ class FacturaController extends Controller
                     $movimiento->save();
 
 
-                    //MODIFICAMOS EN LA TABLA DE PRODUCTOS
-                    if($servicio->numero_serie != null){
-                        $servicio->estado_producto = 'VENDIDO';
-                        $servicio->garantia_venta  = $item['garantia'];
-                        $servicio->save();
-                    }
-
                     array_push($idDetalles, $detalle->id);
                 }
-
-                // ================================== Si todo ha pasado correctamente, hacer commit ==================================
-                DB::commit();
-
-                $sucursalEmpresa                     = $sucursal_objeto->codigo_sucursal;
 
                 $numeroFacturaRecibo = $this->numeroRecibo($sucursal_objeto->id, $punto_venta_objeto->id);
                 $numeroFacturaRecibo = ($numeroFacturaRecibo == null? 1 : ($numeroFacturaRecibo+1));
@@ -361,20 +272,20 @@ class FacturaController extends Controller
                 // dd($cliente, $cliente_id);
 
                 // ESTO ES PARA LA FACTURA LA CREACION
-                $facturaVerdad                          = new Factura();
-                $facturaVerdad->usuario_creador_id      = Auth::user()->id;
-                $facturaVerdad->cliente_id              = $cliente->id;
-                $facturaVerdad->usuario_vendedor_id     = $usuario_vendedor_id;
-                $facturaVerdad->sucursal_id             = $sucursal_objeto->id;
-                $facturaVerdad->punto_venta_id          = $punto_venta_objeto->id;
-                $facturaVerdad->fecha                   = date('Y-m-d H:i:s');
-                $facturaVerdad->numero_recibo           = $numeroFacturaRecibo;
-                $facturaVerdad->facturado               = "No";
-                $facturaVerdad->total                   = $monto_total;
+                $facturaVerdad = new Factura;
+                $facturaVerdad->usuario_creador_id = Auth::user()->id;
+                $facturaVerdad->cliente_id = $cliente->id;
+                $facturaVerdad->usuario_vendedor_id = $usuario->id;
+                $facturaVerdad->sucursal_id = $sucursal_objeto->id;
+                $facturaVerdad->punto_venta_id = $punto_venta_objeto->id;
+                $facturaVerdad->fecha = date('Y-m-d H:i:s');
+                $facturaVerdad->numero_recibo = $numeroFacturaRecibo;
+                $facturaVerdad->facturado = 'No';
+                $facturaVerdad->total = $monto_total;
                 $facturaVerdad->monto_total_subjeto_iva = $monto_total;
-                $facturaVerdad->descuento_adicional     = $descuento_adicional;
-                $facturaVerdad->estado_pago             = (($precio1 + $precio2) == $monto_total)? 'PAGADO' : 'DEUDA';
-                $facturaVerdad->descripcion             = $descripcion;
+                $facturaVerdad->descuento_adicional = 0;
+                $facturaVerdad->estado_pago = 'PENDIENTE';
+                $facturaVerdad->descripcion = $descripcion;
                 $facturaVerdad->save();
 
                 // AHORA AREMOS PARA LOS DETALLES
@@ -384,117 +295,82 @@ class FacturaController extends Controller
                             'factura_id' => $facturaVerdad->id
                         ]);
 
-                if($precio1 > 0){
-                    // BUSCAMOS ELTIPO DE PAGO
-                    $qrBanco = QrBanco::find($tipo_pago_pagado);
-
-                    // PARA LA TABLA PAGOS
-                    $pago                     = new Pago();
-                    $pago->usuario_creador_id = $usuario->id;
-                    $pago->factura_id         = $facturaVerdad->id;
-                    $pago->monto              = $precio1;
-                    $pago->punto_venta_id     = $punto_venta_objeto->id;
-                    $pago->cambio             = $cambio_pagado;
-                    $pago->fecha              = $facturaVerdad->fecha;
-                    $pago->descripcion        = 'VENTA';
-                    $pago->tipo_pago          = $qrBanco->estado;
-                    $pago->qr_banco_id        = $qrBanco->id;
-                    $pago->estado             = 'INGRESO';
-                    $pago->apertura_caja      = 'No';
-                    $pago->caja_id = $cajaAbierta->id;
-                    $pago->save();
-                }
-
-                // PREGUNTAMOS SI ENVIO EN OTRO PAGO
-
-                if(!is_null($tipo_pago_pagado_recibo_2) && $monto_pagado_recibo_2 > 0){
-                    $qrBanco2                  = QrBanco::find($tipo_pago_pagado_recibo_2);
-                    $pago2                     = new Pago();
-                    $pago2->usuario_creador_id = $usuario->id;
-                    $pago2->factura_id         = $facturaVerdad->id;
-                    $pago2->monto              = $precio2;
-                    $pago2->punto_venta_id     = $punto_venta_objeto->id;
-                    $pago2->cambio             = $cambio_pagado_recibo_2;
-                    $pago2->fecha              = $facturaVerdad->fecha;
-                    $pago2->descripcion        = 'VENTA';
-                    $pago2->tipo_pago          = $qrBanco2->estado;
-                    $pago2->qr_banco_id        = $qrBanco2->id;
-                    $pago2->estado             = 'INGRESO';
-                    $pago2->apertura_caja      = 'No';
-                    $pago2->caja_id            = $cajaAbierta->id;
-                    $pago2->save();
-                }
-
                 // ACTUALIZAMOS LA COTIZACION SI ES QUE VIENE DE UNA
                 if($es_cotizacion){
-                    $cotizacion = Cotizacion::find($es_cotizacion);
+                    $cotizacion = Cotizacion::where('sucursal_id', $sucursal_id)->whereNull('factura_id')->lockForUpdate()->findOrFail($es_cotizacion);
                     $cotizacion->factura_id = $facturaVerdad->id;
                     $cotizacion->save();
                 }
 
-                $data = Respuesta::success([
-                    'url_pdf' => url('factura/imprimeRecibo/'.$facturaVerdad->id),
-                    'numero' => $facturaVerdad->id
-                ], 'Se registro con exito el recibo!');
-            } catch (\Exception $e) {
-                $data = Respuesta::error(null, $e->getMessage() . ' en ' . $e->getFile() . ':' . $e->getLine());
-            }
-        }else{
-            $data = Respuesta::error(null, "No existe");
+                return Respuesta::success(['numero' => $facturaVerdad->id], 'Venta enviada a caja para el cobro.');
+            }, 3);
+        } catch (\DomainException $error) {
+            return Respuesta::error(null, $error->getMessage());
         }
-
-        return $data;
     }
 
-    private function emitirCotizacion(Request $request){
-        $usuario = Auth::user();
+    private function emitirCotizacion(Request $request)
+    {
+        $datos = $this->validarCarritoFerreteria($request);
+        $usuario = $request->user();
+        $sucursal = $usuario->puntoVenta?->sucursal_id;
+        abort_unless($sucursal, 422, 'El usuario necesita una sucursal.');
+        $productos = Producto::whereNull('numero_serie')
+            ->whereIn('id', array_column($datos['carrito'], 'servicio_id'))->get()->keyBy('id');
 
-        $numero = Cotizacion::max('numero_cotizacion') + 1;
+        $carrito = collect($datos['carrito'])->map(function ($item) use ($productos) {
+            $producto = $productos->get($item['servicio_id']);
+            $lista = $item['lista_precio'] ?? 'A';
+            $base = match ($lista) {
+                'B' => $producto?->precio_venta_b,
+                'C' => $producto?->precio_venta_c,
+                default => $producto?->precio_venta,
+            };
+            abort_if(!$producto || $base === null || $item['precio'] < $base, 422, 'Hay un producto o precio inválido en la cotización.');
+            return $item + [
+                'producto' => ['nombre' => $producto->nombre, 'codigo' => $producto->codigo],
+                'nombre_producto' => $producto->nombre,
+                'descuento' => 0,
+                'total' => round($item['precio'] * $item['cantidad'], 2),
+            ];
+        });
 
-        $punto_venta_objeto  = $usuario->punto_venta;
-        $sucursal_id = $punto_venta_objeto->sucursal_id;
-
-        $carrito = collect($request->carrito)->map(function ($item) {
-                        $producto = Producto::with('subCategoria.categoria')->where('id', $item['servicio_id'])->first();
-
-                        $adiciones = array(
-                            'producto' => (object)[
-                                'nombre' => $producto->nombre,
-                                'numero_serie' => $producto->numero_serie ?? '',
-                                'garantia_venta' => $producto->garantia ?? ''
-                            ],
-                            'nombre_producto' => $producto->nombre,
-                            'sub_categoria' => $producto->subCategoria->nombre,
-                            'sub_categoria_id' => $producto->subCategoria->id,
-                            'categoria' => $producto->subCategoria->categoria->nombre,
-                            'categoria_id' => $producto->subCategoria->categoria->id,
-                        );
-                        $final = $item + $adiciones;
-                        return (object)$final;
-                    });
-
-        $cotizacion = new Cotizacion();
+        $total = $carrito->sum('total');
+        abort_if($total > 9999999999.99, 422, 'El total supera el importe permitido.');
+        $cotizacion = new Cotizacion;
         $cotizacion->usuario_creador_id = $usuario->id;
-        $cotizacion->sucursal_id = $sucursal_id;
-        $cotizacion->numero_cotizacion  = $numero;
-        $cotizacion->cliente            = $request->cliente_id;
-        $cotizacion->fecha              = now();
-        $cotizacion->sub_total          = $request->monto_total;
-        $cotizacion->descuento          = $request->descuento_adicional;
-        $cotizacion->total              = $request->monto_total;
-        $cotizacion->cotizacion         = json_encode([
+        $cotizacion->sucursal_id = $sucursal;
+        $cotizacion->numero_cotizacion = Cotizacion::max('numero_cotizacion') + 1;
+        $cotizacion->cliente = $datos['cliente_id'];
+        $cotizacion->fecha = now();
+        $cotizacion->sub_total = $total;
+        $cotizacion->descuento = 0;
+        $cotizacion->total = $total;
+        $cotizacion->cotizacion = json_encode([
             'carrito' => $carrito,
-            'accesorios' => $request->carritoAccesorio,
-            'descripcion' => $request->descripcion,
-            'vendedor' => $request->vendedor
-        ]);
+            'descripcion' => $datos['descripcion'] ?? null,
+            'vendedor' => $usuario->id,
+        ], JSON_THROW_ON_ERROR);
         $cotizacion->save();
 
-        DB::commit();
+        return Respuesta::success(['numero' => $cotizacion->id, 'url_pdf' => route('cotizacion.imprimir', $cotizacion->id)], 'Cotización guardada.');
+    }
 
-        return Respuesta::success([
-            'url_pdf' => url('cotizacion/imprimir/'.$cotizacion->id)
-        ], 'Cotización generada');
+    private function validarCarritoFerreteria(Request $request): array
+    {
+        return $request->validate([
+            'cliente_id' => 'required|exists:clientes,id,deleted_at,NULL',
+            'carrito' => 'required|array|min:1|max:200',
+            'carrito.*.servicio_id' => 'required|integer',
+            'carrito.*.cantidad' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'carrito.*.precio' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+            'carrito.*.lista_precio' => 'nullable|in:A,B,C',
+            'carrito.*.descripcion_adicional' => 'nullable|string|max:1000',
+            'es_cotizacion' => 'nullable|integer',
+            'carrito.*.descuento' => 'nullable|numeric|in:0',
+            'descuento_adicional' => 'nullable|numeric|in:0',
+            'descripcion' => 'nullable|string|max:1000',
+        ]);
     }
 
     public function numeroRecibo($sucursal_id, $punto_venta_id){
@@ -561,37 +437,37 @@ class FacturaController extends Controller
 
             // $query = Factura::select('*')
             $query = Factura::select(
-                            'facturas.numero_cafc',
-                            'facturas.estado',
-                            'facturas.codigo_descripcion',
-                            'facturas.tipo_factura',
-                            'facturas.uso_cafc',
-                            'facturas.nit',
-                            'facturas.cuf',
-                            'facturas.id',
-                            'facturas.fecha',
-                            'facturas.total',
-                            'facturas.numero_factura',
-                            'facturas.usuario_creador_id',
-                            'facturas.usuario_vendedor_id',
-                            'facturas.facturado',
-                            'facturas.numero_recibo',
-                            'facturas.sucursal_id',
-                            'facturas.motivo_anulacion',
-                            'facturas.estado_pago',
-                            'clientes.cedula',
-                            'clientes.nombres',
-                            'clientes.ap_paterno',
-                            'clientes.ap_materno',
-                            )
-                            ->join('clientes', 'clientes.id', '=', 'facturas.cliente_id')
-                            ->where('facturas.facturado', 'No')
-                            // ->where('facturas.sucursal_id', $sucursal_id)
-                            // ->where('facturas.punto_venta_id', $punto_venta_id)
-                            // ->whereNull('facturas.codigo_descripcion')
-                            // ->whereNotNull('facturas.numero_factura')
-                            // ->whereNull('facturas.numero_recibo')
-                            ;
+                'facturas.numero_cafc',
+                'facturas.estado',
+                'facturas.codigo_descripcion',
+                'facturas.tipo_factura',
+                'facturas.uso_cafc',
+                'facturas.nit',
+                'facturas.cuf',
+                'facturas.id',
+                'facturas.fecha',
+                'facturas.total',
+                'facturas.numero_factura',
+                'facturas.usuario_creador_id',
+                'facturas.usuario_vendedor_id',
+                'facturas.facturado',
+                'facturas.numero_recibo',
+                'facturas.sucursal_id',
+                'facturas.motivo_anulacion',
+                'facturas.descripcion',
+                'facturas.estado_pago',
+                'clientes.cedula',
+                'clientes.nombres',
+                'clientes.ap_paterno',
+                'clientes.ap_materno',
+            )
+                ->join('clientes', 'clientes.id', '=', 'facturas.cliente_id')
+                ->where('facturas.facturado', 'No');
+            // ->where('facturas.sucursal_id', $sucursal_id)
+            // ->where('facturas.punto_venta_id', $punto_venta_id)
+            // ->whereNull('facturas.codigo_descripcion')
+            // ->whereNotNull('facturas.numero_factura')
+            // ->whereNull('facturas.numero_recibo')
 
             if(Auth::user()->rol_id != 1){
                 if(Auth::user()->rol_id == 6){
@@ -605,10 +481,12 @@ class FacturaController extends Controller
                 }
             }
 
-            // if(!is_null($request->input('buscar_cliente_id'))){
-            //     $cliente_id = $request->input('buscar_cliente_id');
-            //     $query->where('clientes.id', $cliente_id);
-            // }
+            if ($request->filled('buscar_cliente_id')) {
+                $query->where('clientes.id', $request->input('buscar_cliente_id'));
+            }
+            if (in_array($request->input('buscar_estado_pago'), ['PENDIENTE', 'PAGADO', 'DEUDA'], true)) {
+                $query->where('facturas.estado_pago', $request->input('buscar_estado_pago'));
+            }
 
             if (!is_null($request->input('buscar_sucursal_id'))) {
                 $sucursal_id = $request->input('buscar_sucursal_id');
@@ -634,9 +512,9 @@ class FacturaController extends Controller
                 !is_null($request->input('buscar_fecha_inicio')) &&
                 !is_null($request->input('buscar_fecha_fin'))
             ){
-                $facturas = $query->limit(500)->get();
+                $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(500)->get();
             }else{
-                $facturas = $query->orderBy('facturas.id', 'desc')->limit(100)->get();
+                $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(100)->get();
                 // $facturas = $query->orderBy('facturas.id', 'desc')->with('empresa')->get();
             }
 
@@ -896,15 +774,14 @@ class FacturaController extends Controller
             // SACAMOS EL CUFD VIGENTE
             $cufd = $siat->verificarConeccion($sucursal_id, $cuis->id, $punto_venta->id, $this->codigo_ambiente, $this->codigo_modalidad, $this->api_token, $this->codigo_sistema, $this->nit);
 
-            // $servicios           = ProductoImportacion::all();
-
-            $servicios = ProductoImportacion::select('producto_importaciones.id', 'producto_importaciones.nombre', 'producto_importaciones.precio')
-                            ->join('movimiento_importaciones', 'movimiento_importaciones.producto_importacion_id', '=', 'producto_importaciones.id')
-                            ->selectRaw('SUM(movimiento_importaciones.ingreso) - SUM(movimiento_importaciones.salida) as stock')
-                            ->where('movimiento_importaciones.sucursal_id', $sucursal_id)
-                            ->groupBy('producto_importaciones.id', 'producto_importaciones.nombre')
-                            ->get();
-
+            $servicios = $this->catalogoFiscal($sucursal_id)
+                ->join('movimientos', 'movimientos.producto_id', '=', 'productos.id')
+                ->where('movimientos.sucursal_id', $sucursal_id)
+                ->whereNull('movimientos.deleted_at')
+                ->select('productos.id', 'productos.codigo', 'productos.nombre', 'productos.precio_venta as precio')
+                ->selectRaw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) as stock')
+                ->groupBy('productos.id')
+                ->having('stock', '>', 0)->orderBy('productos.nombre')->get();
 
             $tipoDocumento       = TipoDocumentoIdentidad::all();
             $tipoMetodoPago      = TipoMetodoPago::all();
@@ -1020,32 +897,50 @@ class FacturaController extends Controller
                 "Ley N° 453: Los servicios deben suministrarse en condiciones de inocuidad, calidad y seguridad.",
             ];
 
-            $carroVentas                        = $request->input('carrito');
-            $cliente_id                         = $request->input('cliente_id');
+            $request->validate([
+                'carrito' => 'required|array|min:1|max:200',
+                'carrito.*.servicio_id' => 'required|integer',
+                'carrito.*.precio' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+                'carrito.*.cantidad' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+                'carrito.*.descuento' => 'nullable|numeric|in:0',
+                'descuento_adicional' => 'nullable|numeric|in:0',
+            ]);
+            $carroVentas = $request->input('carrito');
+            $catalogo = $this->catalogoFiscal($sucursal_id)
+                ->with(['siatProductoServicio', 'unidadMedida'])
+                ->whereIn('id', array_column($carroVentas, 'servicio_id'))->get()->keyBy('id');
+            foreach ($carroVentas as &$item) {
+                $precio = $catalogo->get($item['servicio_id'])?->precio_venta;
+                abort_if($precio === null || (float) $item['precio'] < (float) $precio, 422, 'El precio de venta no puede ser inferior al precio del catálogo fiscal.');
+                $item['descuento'] = 0;
+                $item['total'] = $item['subTotal'] = round($item['precio'] * $item['cantidad'], 2);
+            }
+            unset($item);
+            $cliente_id = $request->input('cliente_id');
             $facturacion_datos_tipo_metodo_pago = $request->input('facturacion_datos_tipo_metodo_pago');
-            $facturacion_datos_tipo_moneda      = $request->input('facturacion_datos_tipo_moneda');
-            $tipo_documento                     = $request->input('tipo_documento');
-            $nit_factura                        = $request->input('nit_factura');
-            $razon_factura                      = $request->input('razon_factura');
-            $tipo_facturacion                   = $request->input('tipo_facturacion');
-            $numero_factura_cafc                = $request->input('numero_factura_cafc');
-            $execpcion                          = $request->input('execpcion');
-            $complemento                        = $request->input('complemento');
-            $descuento_adicional                = $request->input('descuento_adicional');
-            $monto_total                        = (float)$request->input('monto_total');
-            $uso_cafc                           = $request->input('uso_cafc');
-            $numero_tarjeta                     = $request->input('numero_tarjeta');
-            $monto_gift_card                    = (float)$request->input('monto_gift_card');
-            $numeroEnmascarado                  = ($numero_tarjeta != null)? substr($numero_tarjeta, 0, 4) . str_repeat('0', strlen($numero_tarjeta) - 8) . substr($numero_tarjeta, -4) : null;
-            $leyenda                            = $leyendas[array_rand($leyendas)];
-            $cufd_offLine                       = $request->input('cufd_offLine');
-            $fecha_emision_offLine              = $request->input('fecha_emision_offLine');
-            $hora_emision_offLine               = $request->input('hora_emision_offLine');
-            $tipo_pago_pagado                   = $request->input('tipo_pago_pagado');
-            $realizo_pago                       = $request->input('realizo_pago');
-            $monto_total_pagado                 = (float)$request->input('monto_total_pagado');
-            $monto_pagado                       = (float)$request->input('monto_pagado');
-            $cambio_pagado                      = (float)$request->input('cambio_pagado');
+            $facturacion_datos_tipo_moneda = $request->input('facturacion_datos_tipo_moneda');
+            $tipo_documento = $request->input('tipo_documento');
+            $nit_factura = $request->input('nit_factura');
+            $razon_factura = $request->input('razon_factura');
+            $tipo_facturacion = $request->input('tipo_facturacion');
+            $numero_factura_cafc = $request->input('numero_factura_cafc');
+            $execpcion = $request->input('execpcion');
+            $complemento = $request->input('complemento');
+            $descuento_adicional = 0;
+            $monto_total = array_sum(array_column($carroVentas, 'subTotal'));
+            $uso_cafc = $request->input('uso_cafc');
+            $numero_tarjeta = $request->input('numero_tarjeta');
+            $monto_gift_card = (float) $request->input('monto_gift_card');
+            $numeroEnmascarado = ($numero_tarjeta != null) ? substr($numero_tarjeta, 0, 4).str_repeat('0', strlen($numero_tarjeta) - 8).substr($numero_tarjeta, -4) : null;
+            $leyenda = $leyendas[array_rand($leyendas)];
+            $cufd_offLine = $request->input('cufd_offLine');
+            $fecha_emision_offLine = $request->input('fecha_emision_offLine');
+            $hora_emision_offLine = $request->input('hora_emision_offLine');
+            $tipo_pago_pagado = $request->input('tipo_pago_pagado');
+            $realizo_pago = $request->input('realizo_pago');
+            $monto_total_pagado = (float) $request->input('monto_total_pagado');
+            $monto_pagado = (float) $request->input('monto_pagado');
+            $cambio_pagado = (float) $request->input('cambio_pagado');
 
             $contenidoabeceraFcv      = array();
             $cabeceraFcv              = array();
@@ -1111,24 +1006,21 @@ class FacturaController extends Controller
             array_push($contenidoFacturaFcv, $cabeceraFcv);
 
             //================================== COMENZAMOS LA TRANSACCION ==================================
+            $nivelTransaccion = DB::transactionLevel();
             DB::beginTransaction();
+            try {
+                Sucursal::whereKey($sucursal_id)->lockForUpdate()->firstOrFail();
+                Producto::whereIn('id', $catalogo->keys())->orderBy('id')->lockForUpdate()->get();
 
             // ----------------- AGREGAMOS EN L ATABLA DETALLES -----------------
             foreach($carroVentas as $key => $item){
                 // dd($item);
 
 
-                $servicio = ProductoImportacion::find($item['servicio_id']);
-
-                if($servicio->unidad_medida_id === (int)config('siat.metro_cuadrado')){
-                    $cantidadPiezas = ($servicio->cantidad_por_caja * $item['cantidad_cajas']) + $item['cantidad_piezas'];
-                    $cantCaja  = $item['cantidad_cajas'];
-                    $cantPieza = $item['cantidad_piezas'];
-                }else{
-                    $cantidadPiezas = $item['cantidad'];
-                    $cantCaja       = null;
-                    $cantPieza      = null;
-                }
+                $servicio = $catalogo->get($item['servicio_id']);
+                $cantidadVenta = $item['cantidad'];
+                $cantidadDisponible = (new Movimiento)->cantidaDisponile($sucursal_id, $servicio->id);
+                abort_if($cantidadVenta > $cantidadDisponible, 422, 'Stock insuficiente para ' . $servicio->nombre);
 
                 $detalle                        = new Detalle();
                 $detalle->usuario_creador_id    = $usuario->id;
@@ -1136,11 +1028,11 @@ class FacturaController extends Controller
                 $detalle->punto_venta_id        = $punto_venta_id;
                 $detalle->cliente_id            = $cliente_id;
                 $detalle->producto_id           = $item['servicio_id'];
-                $detalle->descripcion_adicional = $item['descripcion_adicional'];
-                $detalle->numero_serie          = $item['numero_serie'];
-                $detalle->numero_imei           = $item['numero_imei'];
+                $detalle->descripcion_adicional = $item['descripcion_adicional'] ?? null;
+                $detalle->nombre_producto = $servicio->nombre;
+                $detalle->costo_unitario = $servicio->precio_compra;
                 $detalle->precio                = $item['precio'];
-                $detalle->cantidad              = $cantidadPiezas;
+                $detalle->cantidad              = $cantidadVenta;
                 $detalle->total                 = $item['total'];
                 $detalle->descuento             = $item['descuento'];
                 $detalle->importe               = $item['subTotal'];
@@ -1148,40 +1040,11 @@ class FacturaController extends Controller
                 $detalle->estado                = 'Parapagar';
                 $detalle->save();
 
-                //VERIFICAMOS QUE EXISTA EN ALMACEN ANTES DE CONTINUAR
-                $cantidad_almacen = $this->cantidadStockEmpresaImprotado($sucursal_id, $item['servicio_id']);
-
-                // dd($cantidad_almacen, $sucursal_id, $item['servicio_id']);
-
-                if($cantidad_almacen->estado){
-                    // if((float)$item['cantidad'] > (float)$cantidad_almacen->data['cantidad']){
-                    if((float)$cantidadPiezas > (float)$cantidad_almacen->data['cantidad']){
-
-                        // $servicio = Producto::find($item['servicio_id']);
-
-                        if($servicio->unidad_medida_id === (int)config('siat.metro_cuadrado')){
-                            $cantidadAlmacenM2 = (float) $cantidad_almacen->data['cantidad'] * (float)$servicio->equivalente_unidad;
-                        }else{
-                            $cantidadAlmacenM2 = $cantidad_almacen->data['cantidad'];
-                        }
-
-                        DB::rollBack();
-                        $data['estado'] = 'error';
-                        // $data['text']   = 'Cantidad Solicitada '.$item['cantidad'].', cantidad en almacen '.$cantidad_almacen->data['cantidad'].' del producto '.$servicio->descripcion;
-                        $data['text']   = 'Cantidad Solicitada '.$item['cantidad'].', cantidad en almacen '.$cantidadAlmacenM2.' del producto '.$servicio->descripcion;
-                        return $data;
-                    }
-                }else{
-                    $data = $cantidad_almacen;
-                    DB::rollBack();
-                    return $data;
-                }
-
                 //AQUI LO MOVEREMOS LOS DETALLES PARA NO HACER OTRO FOR ABAJO
-                $movimiento                          = new MovimientoImportacion();
+                $movimiento                          = new Movimiento();
                 $movimiento->usuario_creador_id      = $usuario->id;
                 $movimiento->sucursal_id             = $sucursal_objeto->id;
-                $movimiento->producto_importacion_id = $servicio->id;
+                $movimiento->producto_id = $servicio->id;
                 $movimiento->detalle_id              = $detalle->id;
                 $movimiento->salida                  = $detalle->cantidad;
                 $movimiento->ingreso                 = 0;
@@ -1193,17 +1056,15 @@ class FacturaController extends Controller
 
                 // ARMAMOS EL CONTENIDO DEL DETALLE
                 // dd($servicio, $servicio->siatDependeActividad);
-                $contenidoDetalleFcv['actividadEconomica'] = $servicio->siatDependeActividad->codigo_caeb;
+                $contenidoDetalleFcv['actividadEconomica'] = $servicio->siatProductoServicio->codigo_actividad;
                 $contenidoDetalleFcv['codigoProductoSin']  = $servicio->siatProductoServicio->codigo_producto;
-                $contenidoDetalleFcv['codigoProducto']     = $servicio->id;
-                $contenidoDetalleFcv['descripcion']        = $servicio->nombre." ".$item['descripcion_adicional'];
+                $contenidoDetalleFcv['codigoProducto']     = $servicio->codigo ?? (string) $servicio->id;
+                $contenidoDetalleFcv['descripcion']        = trim($servicio->nombre . ' ' . ($item['descripcion_adicional'] ?? ''));
                 $contenidoDetalleFcv['cantidad']           = $item['cantidad'];
                 $contenidoDetalleFcv['unidadMedida']       = $servicio->unidadMedida->codigo_clasificador;
                 $contenidoDetalleFcv['precioUnitario']     = $item['precio'];
                 $contenidoDetalleFcv['montoDescuento']     = $item['descuento'];
                 $contenidoDetalleFcv['subTotal']           = $item['subTotal'];
-                $contenidoDetalleFcv['numeroSerie']        = $item['numero_serie'];
-                $contenidoDetalleFcv['numeroImei']         = $item['numero_imei'];
 
                 $DetalleFcv['detalle'] = $contenidoDetalleFcv;
 
@@ -1211,8 +1072,7 @@ class FacturaController extends Controller
 
             }
 
-            // ================================== Si todo ha pasado correctamente, hacer commit ==================================
-            DB::commit();
+
 
             $contenidoFacturaPadreFcv['factura'] = $contenidoFacturaFcv;
             $datos                               = $contenidoFacturaPadreFcv;
@@ -1443,6 +1303,7 @@ class FacturaController extends Controller
 
                         // DE AQUI VERIFICAMOS SI ES PRODUCTO O SERVICIO
 
+                        DB::commit();
                         $data['estado'] = $codigo_descripcion;
                         $data['numero'] = $facturaVerdad->id;
 
@@ -1520,7 +1381,7 @@ class FacturaController extends Controller
                 //     // );
                 // }
 
-                // $data['estado']     = 'OFFLINE';
+                $data = ['estado' => 'error', 'text' => 'La emisión fuera de línea no está habilitada.'];
             }
 
             $archivo = "assets/docs/facturaxml_$nombreArchivo.xml";
@@ -1533,6 +1394,11 @@ class FacturaController extends Controller
             if(file_exists($archivoZip))
                 unlink($archivoZip);
 
+            } finally {
+                if (DB::transactionLevel() > $nivelTransaccion) {
+                    DB::rollBack($nivelTransaccion);
+                }
+            }
         }else{
             $data['text']   = 'No existe';
             $data['estado'] = 'error';
@@ -1648,48 +1514,58 @@ class FacturaController extends Controller
         }
     }
 
-    public function anularRecibo(Request $request){
-        if($request->ajax()){
+    public function anularRecibo(Request $request)
+    {
+        $datos = $request->validate([
+            'venta' => 'required|integer',
+            'motivo' => 'required|string|max:255',
+            'password' => 'required|string|current_password',
+        ]);
 
-            // dd($request->all());
-            $usuario    = Auth::user();
-            $factura_id = $request->input('venta');
-            $motivo     = $request->input('motivo');
+        return DB::transaction(function () use ($request, $datos) {
+            $sucursal = Factura::findOrFail($datos['venta'])->sucursal_id;
+            $cajaAbierta = (new Caja)->sacaCajaVigente($sucursal);
+            $caja = $cajaAbierta ? Caja::where('estado', 'Abierta')->lockForUpdate()->find($cajaAbierta->id) : null;
+            $factura = Factura::whereKey($datos['venta'])->lockForUpdate()->firstOrFail();
+            abort_if($factura->estado === 'Anulado' || $factura->facturado === 'Si', 422, 'Solo se pueden anular recibos vigentes desde esta opción.');
 
-            $factura                        = Factura::find($factura_id);
-            $factura->usuario_eliminador_id = $usuario->id;
-            $factura->estado                = 'Anulado';
-            $factura->motivo_anulacion      = $motivo;
-            $factura->save();
-
-            $detalles = Detalle::where('factura_id', $factura_id)->get();
-
-            foreach ($detalles as $key => $detalle) {
-
-                // SACAMOS EL PRODUCTO
-                $producto = $detalle->producto;
-
-                if(!is_null($producto->numero_serie)){
+            $detalles = $factura->detalles()->get();
+            $productos = Producto::withTrashed()->whereIn('id', $detalles->pluck('producto_id'))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            foreach ($detalles as $detalle) {
+                $producto = $productos->get($detalle->producto_id);
+                if ($producto?->numero_serie) {
                     $producto->estado_producto = 'DISPONIBLE';
                     $producto->save();
                 }
-
-                // ELIMINAMOS CADA MOVIMIENTO DEL PRODUCTO
                 Movimiento::where('detalle_id', $detalle->id)->delete();
             }
 
-            // ELIMINAMOS LOS DETALLES DE LA FACTURA
-            Detalle::where('factura_id', $factura->id)->delete();
+            $factura->usuario_eliminador_id = $request->user()->id;
+            $factura->estado = 'Anulado';
+            $factura->motivo_anulacion = $datos['motivo'];
+            $factura->save();
+            $factura->detalles()->delete();
+            $pagos = $factura->pagos()->where('estado', 'INGRESO')->whereNull('fecha_anulacion')->get();
+            abort_if($pagos->isNotEmpty() && ! $caja, 422, 'La sucursal necesita una caja abierta para registrar la devolución.');
+            foreach ($pagos as $pago) {
+                Pago::create([
+                    'factura_id' => $factura->id,
+                    'usuario_creador_id' => $request->user()->id,
+                    'punto_venta_id' => $caja->punto_venta_id,
+                    'caja_id' => $caja->id,
+                    'monto' => $pago->monto,
+                    'cambio' => 0,
+                    'fecha' => now(),
+                    'descripcion' => 'DEVOLUCIÓN POR ANULACIÓN',
+                    'tipo_pago' => $pago->tipo_pago,
+                    'apertura_caja' => 'No',
+                    'estado' => 'SALIDA',
+                ]);
+            }
 
-            // ELIMINAMOS LOS PAGOS DE LA FACTURA
-            Pago::where('factura_id', $factura->id)->delete();
-
-            $data = Respuesta::success(null,"Se elimino con exito el registro.");
-
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
+            return Respuesta::success(null, 'Se anul? la venta.');
+        });
     }
 
     public function reportePDF(Request $request){
@@ -1986,172 +1862,6 @@ class FacturaController extends Controller
         return $data;
     }
 
-    public function modalCambioProducto(Request $request){
-
-        if($request){
-
-            $factura_id = $request->input('factura');
-
-            $factura = Factura::find($factura_id);
-            $detalles = $factura->detalles;
-
-            $valores = [
-                'formulario' => view('factura.modalCambioProducto')->with(compact('factura', 'detalles'))->render()
-            ];
-
-            $data = Respuesta::success($valores, "Se proceso con exito.");
-
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
-
-    }
-
-    public function recuperarProductoSerie(Request $request){
-
-        if($request->ajax()){
-
-            $detalle_id = $request->input('detalleId');
-
-            $detalle = Detalle::find($detalle_id);
-
-            $usuario    = Auth::user();
-            $puntoVenta = $usuario->puntoVenta;
-            $sucursal   = $puntoVenta->sucursal;
-
-            $productos = Producto::select(
-                'productos.id',
-                'productos.nombre',
-                'productos.precio_venta',
-                'productos.numero_serie',
-                'productos.garantia'
-            )
-                ->join('movimientos', 'movimientos.producto_id', '=', 'productos.id')
-                ->selectRaw('SUM(movimientos.ingreso) - SUM(movimientos.salida) AS stock')
-
-                // Excluir productos según su estado
-                ->whereNotIn('productos.estado_producto', [
-                    'VENDIDO',
-                    'EN SOPORTE',
-                    'DE BAJA'
-                ])
-
-                // Solo productos con número de serie
-                ->whereNotNull('productos.numero_serie')
-                ->where('productos.numero_serie', '!=', '')
-
-                // Solo productos de la sucursal
-                ->where('movimientos.sucursal_id', $sucursal->id)
-
-                // Excluir el producto que se está cambiando
-                ->where('productos.id', '!=', $detalle->producto_id)
-
-                // Excluir movimientos eliminados
-                ->whereNull('movimientos.deleted_at')
-
-                // Agrupar por producto
-                ->groupBy(
-                    'productos.id',
-                    'productos.nombre',
-                    'productos.precio_venta',
-                    'productos.numero_serie',
-                    'productos.garantia'
-                )
-
-                // Solo productos con stock mayor a cero
-                ->havingRaw('SUM(movimientos.ingreso) - SUM(movimientos.salida) > 0')
-
-                ->orderBy('productos.nombre')
-                ->get();
-
-            $valores = [
-                'productos' => $productos
-            ];
-
-            $data = Respuesta::success($valores, "Se proceso con exito.");
-
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
-
-    }
-
-    public function cambiarProductoSerieVenta(Request $request){
-
-        if($request->ajax()){
-
-            // dd($request->all());
-            $detalle_id         = $request->input('detalle_id');
-            $producto_cambio_id = $request->input('producto_id');
-
-            $detalle                  = Detalle::find($detalle_id);
-            $producto_antiguo_vendido = $detalle->producto;
-            $producto_a_vender        = Producto::find($producto_cambio_id);
-            $usuario                  = Auth::user();
-
-            // PRIMERO HACEMOS EL REINGRESO DEL SERIE DE LA VENTA
-            $movimiento                     = new Movimiento();
-            $movimiento->usuario_creador_id = $usuario->id;
-            $movimiento->producto_id        = $producto_antiguo_vendido->id;
-            $movimiento->sucursal_id        = $detalle->sucursal_id;
-            $movimiento->ingreso            = 1;
-            $movimiento->salida             = 0;
-            $movimiento->fecha              = date('Y-m-d H:i:s');
-            $movimiento->descripcion        = "INGRESO POR INTERCAMBIO, POR EL PRODUCTO NRO SERIE: ". $producto_a_vender->numero_serie;
-            $movimiento->save();
-
-            $producto_antiguo_vendido->estado_producto = 'DISPONIBLE';
-            $producto_antiguo_vendido->save();
-
-
-            // AHORA HACEMOS EL CAMBIO CON LE NUEVO PRODUCTO
-            $movimiento                     = new Movimiento();
-            $movimiento->usuario_creador_id = $usuario->id;
-            $movimiento->producto_id        = $producto_a_vender->id;
-            $movimiento->sucursal_id        = $detalle->sucursal_id;
-            $movimiento->ingreso            = 0;
-            $movimiento->salida             = 1;
-            $movimiento->detalle_id         = $detalle->id;
-            $movimiento->fecha              = date('Y-m-d H:i:s');
-            $movimiento->descripcion        = "VENTA POR INTERCAMBIO, POR EL PRODUCTO NRO SERIE: " . $producto_antiguo_vendido->numero_serie;
-            $movimiento->save();
-
-            // MODIFICAMOS EL NUEVO PRODUCTO VENDIDO
-            $producto_a_vender->estado_producto = 'VENDIDO';
-            $producto_a_vender->garantia_venta = $producto_antiguo_vendido->garantia_venta;
-            $producto_a_vender->save();
-
-            // MODIFICAMOS EL PRODUCTO DISPONIBLE POR QUE SU GARANTIA VUELVE A CERO
-            $producto_antiguo_vendido->garantia_venta = null;
-            $producto_antiguo_vendido->save();
-
-            // AHROA MODIFICAMOS EL DETALLE
-            $detalle->producto_id     = $producto_a_vender->id;
-            $detalle->nombre_producto = $producto_a_vender->nombre;
-            $detalle->numero_serie    = $producto_a_vender->numero_serie;
-            $detalle->save();
-
-            // MODIFICAMOS EL MOVIMIENTO
-            $movimiento = Movimiento::where('detalle_id', $detalle_id)
-                                    ->where('producto_id', $producto_antiguo_vendido->id)
-                                    ->first();
-
-            $movimiento->detalle_id = null;
-            $movimiento->save();
-
-            $data = Respuesta::success(null, "Se proceso con exito.");
-
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
-
-    }
-
-
-    // ********************* FUNCIONES PRIVADAS **************
     protected function cantidadStockEmpresa($sucursal_id, $id_servicio){
         $movimientoModelo = new Movimiento();
         $stock = $movimientoModelo->cantidaDisponile($sucursal_id, $id_servicio);
@@ -2167,21 +1877,15 @@ class FacturaController extends Controller
         return $data;
     }
 
-    protected function cantidadStockEmpresaImprotado($sucursal_id, $id_servicio){
-        $movimientoModelo = new MovimientoImportacion();
-        $stock = $movimientoModelo->cantidaDisponile($sucursal_id, $id_servicio);
-
-        // dd($stock);
-
-        if($stock > 0){
-            $valores = [
-                'cantidad' => $stock,
-            ];
-            $data = Respuesta::success($valores, "Cantidad Existente en almacen");
-        }else{
-            $data = Respuesta::error(null, "Cantidad no disponible en almacen");
-        }
-        return $data;
+    private function catalogoFiscal(int $sucursalId)
+    {
+        return Producto::whereNull('productos.numero_serie')
+            ->where(fn ($query) => $query->whereNull('productos.estado_producto')
+                ->orWhereNotIn('productos.estado_producto', ['VENDIDO', 'EN SOPORTE', 'DE BAJA']))
+            ->whereHas('siatProductoServicio', fn ($query) => $query
+                ->where('sucursal_id', $sucursalId)
+                ->whereNotNull('codigo_actividad')->whereNotNull('codigo_producto'))
+            ->whereHas('unidadMedida', fn ($query) => $query->whereNotNull('codigo_clasificador'));
     }
 
     private function inicializarVariables(

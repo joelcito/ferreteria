@@ -23,12 +23,13 @@ use App\Http\Controllers\SubCategoriaController;
 use App\Http\Controllers\TransferenciaController;
 use App\Http\Controllers\UrlApiServicioController;
 use App\Http\Controllers\SiatSincronizacionController;
-use App\Http\Controllers\ProductoImportacionController;
 
 Route::get('/', function () {
     // return view('welcome');
     // return redirect('home');
-    return redirect('factura/formulario');
+    return auth()->user()?->rol?->nombre === 'CAJERO'
+        ? redirect()->route('caja.listado')
+        : redirect()->route('factura.formulario');
 });
 
 Route::get('/dashboard', function () {
@@ -139,6 +140,8 @@ Route::middleware('auth')->group(function () {
             Route::post('/eliminarUrlApiServicio', [UrlApiServicioController::class, 'eliminarUrlApiServicio'])->name('urlApiServicio.eliminarUrlApiServicio');
         });
         // TRANSFERENCIAS
+        Route::post('/producto/guardarCompra', [ProductoController::class, 'guardarCompra'])->name('producto.guardarCompra');
+
         Route::prefix('/transferencia')->group(function () {
             Route::get('/listado', [TransferenciaController::class, 'listado'])->name('transferencia.listado');
             Route::post('/ajaxListado', [TransferenciaController::class, 'ajaxListado'])->name('transferencia.ajaxListado');
@@ -178,6 +181,8 @@ Route::middleware('auth')->group(function () {
         Route::prefix('/reporte')->group(function () {
             Route::get('/listado', [ReporteController::class, 'listado'])->name('reporte.listado');
             Route::post('/generarInventario', [ReporteController::class, 'generarInventario'])->name('reporte.generarInventario');
+            Route::get('/inventario-valorizado', [ReporteController::class, 'inventarioValorizado'])->name('reporte.inventarioValorizado');
+            Route::get('/utilidades', [ReporteController::class, 'reporteUtilidades'])->middleware('rol:1')->name('reporte.utilidades');
             Route::post('/generarKardex', [ReporteController::class, 'generarKardex'])->name('reporte.generarKardex');
             Route::post('/generarExcelProductoSubidoMasivo', [ReporteController::class, 'generarExcelProductoSubidoMasivo'])->name('reporte.generarExcelProductoSubidoMasivo');
             Route::post('/generarCuentaPorCobrar', [ReporteController::class, 'generarCuentaPorCobrar'])->name('reporte.generarCuentaPorCobrar');
@@ -198,6 +203,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/listado', [FacturaController::class, 'listado'])->name('factura.listado');
             Route::get('/listadoFactura', [FacturaController::class, 'listadoFactura'])->name('factura.listadoFactura');
             Route::post('/ajaxListadoClientesBusqueda', [FacturaController::class, 'ajaxListadoClientesBusqueda'])->name('factura.ajaxListadoClientesBusqueda');
+            Route::get('/existenciasSucursales/{producto}', [FacturaController::class, 'existenciasSucursales']);
             Route::post('/emitirRecibo', [FacturaController::class, 'emitirRecibo'])->name('factura.emitirRecibo');
             Route::post('/emitirDocumento', [FacturaController::class, 'emitirDocumento'])->name('factura.emitirDocumento');
             Route::post('/ajaxListadoFacturas', [FacturaController::class, 'ajaxListadoFacturas'])->name('factura.ajaxListadoFacturas');
@@ -209,12 +215,9 @@ Route::middleware('auth')->group(function () {
             Route::get('/generaPdfFacturaNewCv/{factura_id}', [FacturaController::class, 'generaPdfFacturaNewCv']);
             Route::get('/imprimeRecibo/{factura_id}', [FacturaController::class, 'imprimeRecibo']);
             Route::get('/imprimeReciboSinPrecio/{factura_id}', [FacturaController::class, 'imprimeReciboSinPrecio']);
-            Route::post('/anularRecibo', [FacturaController::class, 'anularRecibo'])->name('factura.anularRecibo');
+            Route::post('/anularRecibo', [FacturaController::class, 'anularRecibo'])->middleware(['rol:1', 'throttle:5,1'])->name('factura.anularRecibo');
             Route::post('/reportePDF', [FacturaController::class, 'reportePDF'])->name('factura.reportePDF');
             Route::post('/reporteExcel', [FacturaController::class, 'reporteExcel']);
-            Route::post('/modalCambioProducto', [FacturaController::class, 'modalCambioProducto']);
-            Route::post('/recuperarProductoSerie', [FacturaController::class, 'recuperarProductoSerie']);
-            Route::post('/cambiarProductoSerieVenta', [FacturaController::class, 'cambiarProductoSerieVenta']);
 
         });
         //COTIZACION
@@ -222,8 +225,11 @@ Route::middleware('auth')->group(function () {
             Route::get('/listado', [CotizacionController::class, 'listado'])->name('cotizacion.listado');
             Route::post('/ajaxListado', [CotizacionController::class, 'ajaxListado'])->name('cotizacion.ajaxListado');
             Route::get('/imprimir/{id}', [CotizacionController::class, 'imprimir'])->name('cotizacion.imprimir');
-            Route::get('/vender/{id}', [CotizacionController::class, 'vender'])->name('cotizacion.vender');
+            Route::get('/vender/{cotizacion}', [FacturaController::class, 'formulario'])->name('cotizacion.vender');
         });
+    });
+
+    Route::middleware(['rol:1,CAJERO'])->group(function () {
         //PAGO
         Route::prefix('/pago')->group(function () {
             Route::post('/guardarTipoIngresoSalida', [PagoController::class, 'guardarTipoIngresoSalida']);
@@ -233,21 +239,22 @@ Route::middleware('auth')->group(function () {
             Route::post('/ajaxListadoDeuda', [PagoController::class, 'ajaxListadoDeuda'])->name('pago.ajaxListadoDeuda');
             Route::post('/ajaxFormPagoDeuda', [PagoController::class, 'ajaxFormPagoDeuda'])->name('pago.ajaxFormPagoDeuda');
             Route::post('/guardarPagoDeuda', [PagoController::class, 'guardarPagoDeuda'])->name('pago.guardarPagoDeuda');
-            Route::post('/guardaEdicionPago', [PagoController::class, 'guardaEdicionPago'])->name('pago.guardaEdicionPago');
-            Route::post('/eliminarPago', [PagoController::class, 'eliminarPago'])->name('pago.eliminarPago');
+            Route::post('/guardaEdicionPago', [PagoController::class, 'guardaEdicionPago'])->middleware('rol:1')->name('pago.guardaEdicionPago');
+            Route::post('/eliminarPago', [PagoController::class, 'eliminarPago'])->middleware('rol:1')->name('pago.eliminarPago');
             Route::post('/generaExcelPago', [PagoController::class, 'generaExcelPago'])->name('pago.generaExcelPago');
             Route::post('/generaPdfPago', [PagoController::class, 'generaPdfPago'])->name('pago.generaPdfPago');
         });
 
         // CAJA
         Route::prefix('/caja')->group(function () {
+            Route::get('/arqueo/{caja}', [CajaController::class, 'imprimirArqueo'])->name('caja.arqueo');
             Route::get('/listado', [CajaController::class, 'listado'])->name('caja.listado');
             Route::post('/ajaxListado', [CajaController::class, 'ajaxListado']);
             Route::post('/guardarAperturaCaja', [CajaController::class, 'guardarAperturaCaja']);
             Route::post('/guardarCerrarCaja', [CajaController::class, 'guardarCerrarCaja']);
             Route::post('/generaExcelCaja', [CajaController::class, 'generaExcelCaja']);
             Route::post('/generaPdfCaja', [CajaController::class, 'generaPdfCaja']);
-            Route::post('/formularioEdicionCaja', [CajaController::class, 'formularioEdicionCaja']);
+            Route::post('/formularioEdicionCaja', [CajaController::class, 'formularioEdicionCaja'])->middleware('rol:1');
         });
     });
     Route::middleware(['rol:1,2,3,6'])->group(function () { //ADMIN, TECNICO, COLABORADOR, VENDEDOR
@@ -255,46 +262,26 @@ Route::middleware('auth')->group(function () {
         Route::prefix('/producto')->group(function () {
             Route::get('/listado', [ProductoController::class, 'listado'])->name('producto.listado');
             Route::post('/ajaxListado', [ProductoController::class, 'ajaxListado'])->name('producto.ajaxListado');
-            Route::get('/listadoSerie', [ProductoController::class, 'listadoSerie'])->name('producto.listadoSerie');
-            Route::post('/ajaxListadoSerie', [ProductoController::class, 'ajaxListadoSerie'])->name('producto.ajaxListadoSerie');
-            Route::post('/guardarProducto', [ProductoController::class, 'guardarProducto'])->name('producto.guardarProducto');
+            Route::post('/guardarProducto', [ProductoController::class, 'guardarProducto'])->middleware('rol:1,3,6')->name('producto.guardarProducto');
             Route::post('/eliminarProducto', [ProductoController::class, 'eliminarProducto'])->name('producto.eliminarProducto');
             Route::post('/darBajaProducto', [ProductoController::class, 'darBajaProducto'])->name('producto.darBajaProducto');
 
-            Route::post('/guardarStockSucursal', [ProductoController::class, 'guardarStockSucursal'])->name('producto.guardarStockSucursal');
+            Route::post('/guardarStockSucursal', [ProductoController::class, 'guardarStockSucursal'])->middleware('rol:1,6')->name('producto.guardarStockSucursal');
             Route::post('/ajaxStockSucursal', [ProductoController::class, 'ajaxStockSucursal'])->name('producto.ajaxStockSucursal');
             Route::post('/ajaxFormTransferencia', [ProductoController::class, 'ajaxFormTransferencia'])->name('producto.ajaxFormTransferencia');
-            Route::post('/guardarTransferenciaSucursal', [ProductoController::class, 'guardarTransferenciaSucursal'])->name('producto.guardarTransferenciaSucursal');
-            Route::post('/guardarSalidaSucursal', [ProductoController::class, 'guardarSalidaSucursal'])->name('producto.guardarSalidaSucursal');
+            Route::post('/guardarTransferenciaSucursal', [ProductoController::class, 'guardarTransferenciaSucursal'])->middleware('rol:1,6')->name('producto.guardarTransferenciaSucursal');
+            Route::post('/guardarSalidaSucursal', [ProductoController::class, 'guardarSalidaSucursal'])->middleware('rol:1,6')->name('producto.guardarSalidaSucursal');
 
             Route::post('/descargarFormatoImportarExcel', [ProductoController::class, 'descargarFormatoImportarExcel'])->name('producto.descargarFormatoImportarExcel');
             Route::post('/importarServiciosProductosExcel', [ProductoController::class, 'importarServiciosProductosExcel'])->name('producto.importarServiciosProductosExcel');
-            Route::post('/descargarFormatoImportarSerieExcel', [ProductoController::class, 'descargarFormatoImportarSerieExcel'])->name('producto.descargarFormatoImportarSerieExcel');
-            Route::post('/importarServiciosProductosSerieExcel', [ProductoController::class, 'importarServiciosProductosSerieExcel'])->name('producto.importarServiciosProductosSerieExcel');
 
-            Route::post('/ajaxListadoAccesorios', [ProductoController::class, 'ajaxListadoAccesorios'])->name('producto.ajaxListadoAccesorios');
 
             Route::get('/busqueda', [ProductoController::class, 'busqueda'])->name('producto.busqueda');
             Route::post('/ajaxListadoBusqueda', [ProductoController::class, 'ajaxListadoBusqueda'])->name('producto.ajaxListadoBusqueda');
-            Route::post('/verSeriesBusqueda', [ProductoController::class, 'verSeriesBusqueda'])->name('producto.verSeriesBusqueda');
             Route::post('/datosProductoLote', [ProductoController::class, 'datosProductoLote'])->name('producto.datosProductoLote');
             Route::post('/guardarProductoLote', [ProductoController::class, 'guardarProductoLote'])->name('producto.guardarProductoLote');
-            Route::post('/descargarExcelProductoSerie', [ProductoController::class, 'descargarExcelProductoSerie'])->name('producto.descargarExcelProductoSerie');
         });
         // PRODUCTO IMPORTACION
-        Route::prefix('/productoImportacion')->group(function () {
-            Route::get('/listado/{nit_id}', [ProductoImportacionController::class, 'listado'])->name('productoImportacion.listado');
-            Route::post('/ajaxListado', [ProductoImportacionController::class, 'ajaxListado'])->name('productoImportacion.ajaxListado');
-            Route::post('/guardarProducto', [ProductoImportacionController::class, 'guardarProducto'])->name('productoImportacion.guardarProducto');
-            Route::post('/eliminarProducto', [ProductoImportacionController::class, 'eliminarProducto'])->name('productoImportacion.eliminarProducto');
-
-            Route::post('/guardarStockSucursal', [ProductoImportacionController::class, 'guardarStockSucursal'])->name('productoImportacion.guardarStockSucursal');
-            Route::post('/ajaxStockSucursal', [ProductoImportacionController::class, 'ajaxStockSucursal'])->name('productoImportacion.ajaxStockSucursal');
-            Route::post('/ajaxFormTransferencia', [ProductoImportacionController::class, 'ajaxFormTransferencia'])->name('productoImportacion.ajaxFormTransferencia');
-            Route::post('/guardarTransferenciaSucursal', [ProductoImportacionController::class, 'guardarTransferenciaSucursal'])->name('productoImportacion.guardarTransferenciaSucursal');
-            Route::post('/guardarSalidaSucursal', [ProductoImportacionController::class, 'guardarSalidaSucursal'])->name('productoImportacion.guardarSalidaSucursal');
-            Route::post('/sacarActividadesEconomicasProductoServicio', [ProductoImportacionController::class, 'sacarActividadesEconomicasProductoServicio'])->name('productoImportacion.sacarActividadesEconomicasProductoServicio');
-        });
     });
     Route::middleware(['rol:1,2,3,6'])->group(function () { //ADMIN, VENDEDOR, TECNICO, COLABORADOR
         // GARANTIA

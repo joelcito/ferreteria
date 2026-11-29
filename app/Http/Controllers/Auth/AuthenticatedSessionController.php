@@ -28,6 +28,10 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        if ($request->user()->rol?->nombre === 'CAJERO') {
+            return redirect()->route('caja.listado');
+        }
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 

@@ -49,133 +49,101 @@ class TransferenciaController extends Controller
         return $data;
     }
 
-    public function guardarTransferencia(Request $request){
-        if($request->ajax()){
+    public function guardarTransferencia(Request $request)
+    {
+        $datos = $request->validate([
+            'de_sucursal_id' => 'required|integer|exists:sucursales,id,deleted_at,NULL',
+            'a_sucursal_id' => 'required|integer|different:de_sucursal_id|exists:sucursales,id,deleted_at,NULL',
+            'carrito' => 'required|json',
+        ]);
+        $filas = validator(['items' => json_decode($datos['carrito'], true)], [
+            'items' => 'required|array|min:1|max:200',
+            'items.*.producto_id' => 'required|integer|distinct|exists:productos,id,deleted_at,NULL',
+            'items.*.cantidad' => 'required|numeric|decimal:0,2|min:0.01|max:9999999999.99',
+        ])->validate()['items'];
+        $usuario = $request->user();
+        $origen = $datos['de_sucursal_id'];
+        abort_unless($usuario->rol_id == 1 || $usuario->puntoVenta?->sucursal_id == $origen, 403);
+        $conRecepcion = $request->boolean('con_recepcion');
 
-            $request->validate([
-                'de_sucursal_id' => 'required',
-                'a_sucursal_id' => 'required',
-                'carrito' => 'required',
-            ]);
-
-            $carrito = json_decode($request->input('carrito'), true); // lo convertimos a array PHP
-
-            if (empty($carrito) && count($carrito) < 1) {
-                return back()->withErrors(['carrito' => 'No existe producto alguno para la transferencia.']);
+        return DB::transaction(function () use ($datos, $filas, $usuario, $origen, $conRecepcion) {
+            $productos = Producto::whereNull('numero_serie')->whereIn('id', array_column($filas, 'producto_id'))
+                ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            foreach ($filas as $fila) {
+                $producto = $productos->get($fila['producto_id']);
+                $stock = (new Movimiento)->cantidaDisponile($origen, $fila['producto_id']);
+                abort_unless($producto && $fila['cantidad'] <= $stock, 422, 'Uno de los productos no tiene el stock solicitado.');
             }
 
-            $de_sucursal_id = $request->input('de_sucursal_id');
-            $a_sucursal_id  = $request->input('a_sucursal_id');
-            $usuario        = Auth::user();
-            $conRecepcion   = $request->boolean('con_recepcion');
-
-            // dd($request->all(), $conRecepcion);
-
-            $tipo = $conRecepcion ? 'INDIRECTO' : 'DIRECTO';
-
-            $transferencia                     = new Transferencia();
+            $transferencia = new Transferencia;
             $transferencia->usuario_creador_id = $usuario->id;
-            $transferencia->de_sucursal_id     = $de_sucursal_id;
-            $transferencia->a_sucursal_id      = $a_sucursal_id;
-            $transferencia->usuario_envia_id   = $usuario->id;
-            $transferencia->fecha_envio        = date('Y-m-d H:i:s');
-              // $transferencia->tipo               = 'INDIRECTO';
-            $transferencia->tipo   = $tipo;
+            $transferencia->de_sucursal_id = $origen;
+            $transferencia->a_sucursal_id = $datos['a_sucursal_id'];
+            $transferencia->usuario_envia_id = $usuario->id;
+            $transferencia->fecha_envio = now();
+            $transferencia->tipo = $conRecepcion ? 'INDIRECTO' : 'DIRECTO';
             $transferencia->estado = 'ENVIADO';
             $transferencia->save();
 
-            foreach ($carrito as $fila) {
-                $detalle                     = new TransferenciaDetalle();
+            foreach ($filas as $fila) {
+                $detalle = new TransferenciaDetalle;
                 $detalle->usuario_creador_id = $usuario->id;
-                $detalle->transferencia_id   = $transferencia->id;
-                $detalle->producto_id        = $fila['producto_id'];
-                $detalle->cantidad           = $fila['cantidad'];
+                $detalle->transferencia_id = $transferencia->id;
+                $detalle->producto_id = $fila['producto_id'];
+                $detalle->cantidad = $fila['cantidad'];
                 $detalle->save();
 
-                $mov                     = new Movimiento();
-                $mov->usuario_creador_id = $usuario->id;
-                $mov->producto_id        = $fila['producto_id'];
-                $mov->sucursal_id        = $de_sucursal_id;
-                $mov->ingreso            = 0;
-                $mov->salida             = $fila['cantidad'];
-                $mov->fecha              = date('Y-m-d H:i:s');
-                $mov->descripcion        = 'SALIDA POR TRANSFERENCIA';
-                $mov->save();
+                Movimiento::create([
+                    'usuario_creador_id' => $usuario->id,
+                    'producto_id' => $fila['producto_id'],
+                    'sucursal_id' => $origen,
+                    'ingreso' => 0,
+                    'salida' => $fila['cantidad'],
+                    'fecha' => now(),
+                    'descripcion' => 'SALIDA POR TRANSFERENCIA #' . $transferencia->id,
+                ]);
             }
 
-            $data = Respuesta::success(null, "Datos obtenidos correctamente");
-
-            // ESTO PASA SI ES SIN RECEPCION
-            if(!$conRecepcion){
-                $data = $this->guardarRecepcionTramsferencia($transferencia->id, $usuario);
+            if (!$conRecepcion) {
+                return $this->guardarRecepcionTramsferencia($transferencia->id, $usuario);
             }
 
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
+            return Respuesta::success(null, 'Transferencia enviada.');
+        }, 3);
     }
 
-    public function guardarRecepcion(Request $request){
-        if($request->ajax()){
+    public function guardarRecepcion(Request $request)
+    {
+        $datos = $request->validate(['id' => 'required|integer']);
+        $transferencia = Transferencia::findOrFail($datos['id']);
+        $usuario = $request->user();
+        abort_unless($usuario->rol_id == 1 || $usuario->puntoVenta?->sucursal_id == $transferencia->a_sucursal_id, 403);
 
-            $request->validate([
-                'id' => 'required',
-            ]);
-
-            $id = $request->input('id');
-            $usuario = Auth::user();
-
-            // $transferencia = Transferencia::find($id);
-            // $transferencia->usuario_modificador_id = $usuario->id;
-            // $transferencia->usuario_recepciona_id = $usuario->id;
-            // $transferencia->fecha_recepcion = date('Y-m-d H:i:s');
-            // $transferencia->estado = 'RECEPCIONADO';
-            // $transferencia->save();
-
-            // foreach ($transferencia->detalles as $fila) {
-            //     $mov = new Movimiento();
-            //     $mov->usuario_creador_id = $usuario->id;
-            //     $mov->producto_id = $fila->producto_id;
-            //     $mov->sucursal_id = $transferencia->a_sucursal_id;
-            //     $mov->salida = 0;
-            //     $mov->ingreso = $fila->cantidad;
-            //     $mov->fecha = date('Y-m-d H:i:s');
-            //     $mov->descripcion = 'INGRESO POR TRANSFERENCIA';
-            //     $mov->save();
-            // }
-
-            // $data = Respuesta::success(null, "Datos obtenidos correctamente");
-
-            $data = $this->guardarRecepcionTramsferencia($id, $usuario);
-        }else{
-            $data = Respuesta::error(null, "No existe");
-        }
-        return $data;
+        return $this->guardarRecepcionTramsferencia($transferencia->id, $usuario);
     }
 
     public function ajaxBuscaProducto(Request $request){
         $search = $request->input('search');
         $sucursal_id = $request->input('sucursal_id');
 
-        $productos = DB::table('productos')
+        $productos = DB::table('productos')->whereNull('productos.numero_serie')->whereNull('productos.deleted_at')
         ->leftJoin('movimientos', function($join) use ($sucursal_id) {
             $join->on('productos.id', '=', 'movimientos.producto_id')
-                 ->where('movimientos.sucursal_id', '=', $sucursal_id);
+                 ->where('movimientos.sucursal_id', '=', $sucursal_id)->whereNull('movimientos.deleted_at');
         })
         ->select(
             'productos.id',
             'productos.nombre',
-            'productos.numero_serie',
+            'productos.codigo',
             //'productos.codigo',
             DB::raw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) AS stock')
         )
         ->where(function ($query) use ($search) {
             $query->where('productos.nombre', 'LIKE', "%$search%")
-                ->orWhere('productos.numero_serie', 'LIKE', "%$search%");
+                ->orWhere('productos.codigo', 'LIKE', "%$search%");
         })
         //->where('productos.nombre', 'LIKE', "%{$search}%")
-        ->where('productos.estado_producto', 'DISPONIBLE')
+        ->where(fn ($q) => $q->whereNull('productos.estado_producto')->orWhere('productos.estado_producto', 'DISPONIBLE'))
         ->groupBy('productos.id', 'productos.nombre')
         ->having('stock', '>', 0)
         ->limit(10)
@@ -188,15 +156,15 @@ class TransferenciaController extends Controller
         $id = $request->input('id');
         $sucursal_id = $request->input('sucursal_id');
 
-        $producto = DB::table('productos')
+        $producto = DB::table('productos')->whereNull('productos.numero_serie')->whereNull('productos.deleted_at')
         ->leftJoin('movimientos', function($join) use ($sucursal_id) {
             $join->on('productos.id', '=', 'movimientos.producto_id')
-                 ->where('movimientos.sucursal_id', '=', $sucursal_id);
+                 ->where('movimientos.sucursal_id', '=', $sucursal_id)->whereNull('movimientos.deleted_at');
         })
         ->select(
             'productos.id',
             'productos.nombre',
-            'productos.numero_serie',
+            'productos.codigo',
             'productos.precio_venta',
             DB::raw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) AS stock')
         )
@@ -243,28 +211,28 @@ class TransferenciaController extends Controller
             $hojaListaProductos = $libro->createSheet();
             $hojaListaProductos->setTitle('ListaProductos');
 
-            $productos = DB::table('productos')
+            $productos = DB::table('productos')->whereNull('productos.numero_serie')->whereNull('productos.deleted_at')
                 ->leftJoin('movimientos', function($join) use ($sucursal_id) {
                     $join->on('productos.id', '=', 'movimientos.producto_id')
-                        ->where('movimientos.sucursal_id', '=', $sucursal_id);
+                        ->where('movimientos.sucursal_id', '=', $sucursal_id)->whereNull('movimientos.deleted_at');
                 })
                 ->select(
                     'productos.id',
                     'productos.nombre',
-                    'productos.numero_serie',
+                    'productos.codigo',
                     //'productos.codigo',
                     DB::raw('COALESCE(SUM(movimientos.ingreso), 0) - COALESCE(SUM(movimientos.salida), 0) AS stock')
                 )
                 // Excluir productos eliminados lógicamente
                 ->whereNull('productos.deleted_at')
-                ->where('productos.estado_producto', 'DISPONIBLE')
+                ->where(fn ($q) => $q->whereNull('productos.estado_producto')->orWhere('productos.estado_producto', 'DISPONIBLE'))
                 ->groupBy('productos.id', 'productos.nombre')
                 ->having('stock', '>', 0)
                 ->get();
 
             $valoresProveedores = $productos;
             foreach ($valoresProveedores as $key => $valor){
-                $hojaListaProductos->setCellValue('A' . ($key + 1), $valor->numero_serie);
+                $hojaListaProductos->setCellValue('A' . ($key + 1), $valor->codigo);
                 $hojaListaProductos->setCellValue('B' . ($key + 1), $valor->nombre);
                 $hojaListaProductos->setCellValue('C' . ($key + 1), $valor->stock);
             }
@@ -274,7 +242,7 @@ class TransferenciaController extends Controller
             //Hoja principal continuacion
             $hoja->setCellValue('A1', "PRODUCTOS PARA TRANSFERIR");
 
-            $hoja->setCellValue('A2', "NRO SERIE");
+            $hoja->setCellValue('A2', "CÓDIGO");
             $hoja->setCellValue('B2', "PRODUCTO");
             $hoja->setCellValue('C2', "CANTIDAD");
 
@@ -353,190 +321,64 @@ class TransferenciaController extends Controller
         return $data;
     }
 
-    public function importarTransferenciaExcel(Request $request){
-        if ($request->ajax()) {
-            $request->validate([
-                'excel_sucursal_id'   => 'required',
-                'excel_a_sucursal_id' => 'required',
-                'excel_transferencia' => 'required|file|mimes:xlsx,xls',
-            ]);
-
-            if (! $request->hasFile('excel_transferencia') || ! $request->file('excel_transferencia')->isValid()) {
-                return back()->withError('Error al subir el archivo.');
+    public function importarTransferenciaExcel(Request $request)
+    {
+        $datos = $request->validate([
+            'excel_sucursal_id' => 'required|integer',
+            'excel_a_sucursal_id' => 'required|integer',
+            'excel_transferencia' => 'required|file|mimes:xlsx,xls',
+        ]);
+        $hoja = IOFactory::load($datos['excel_transferencia']->getRealPath())->getActiveSheet();
+        $filas = [];
+        foreach (array_slice($hoja->toArray(), 2) as $indice => $fila) {
+            [$codigo, $nombre, $cantidad] = array_pad($fila, 3, null);
+            if ($codigo === null && $nombre === null && $cantidad === null) {
+                continue;
             }
-
-            // dd($request->all());
-
-            $de_sucursal_id = $request->input('excel_sucursal_id');
-            $a_sucursal_id  = $request->input('excel_a_sucursal_id');
-            $usuario        = Auth::user();
-            $conRecepcion   = $request->boolean('excel_con_recepcion');
-
-            $archivo     = $request->file('excel_transferencia');
-            $spreadsheet = IOFactory::load($archivo);
-            $hoja        = $spreadsheet->getActiveSheet();
-            $rows        = $hoja->toArray();
-
-            $errores = [];
-
-            $contador = 0;
-
-            $tipo = $conRecepcion ? 'INDIRECTO' : 'DIRECTO';
-
-            $transferencia                     = new Transferencia();
-            $transferencia->usuario_creador_id = $usuario->id;
-            $transferencia->de_sucursal_id     = $de_sucursal_id;
-            $transferencia->a_sucursal_id      = $a_sucursal_id;
-            $transferencia->usuario_envia_id   = $usuario->id;
-            $transferencia->fecha_envio        = date('Y-m-d H:i:s');
-            $transferencia->tipo               = $tipo;
-            // $transferencia->tipo               = 'INDIRECTO';
-            $transferencia->estado             = 'ENVIADO';
-            $transferencia->save();
-
-            foreach ($rows as $key => $row) {
-                if ($key < 2) continue; // Saltar encabezados
-
-                $serie = $row[0];//nor serie
-                $nombre = $row[1];//nombre
-                $cantidad = (int)$row[2];//cantidad
-
-                if(empty($nombre) && empty($serie) && empty($cantidad)){
-                    break;
-                }
-
-                // if (empty($nombre)) {
-                //     $errores[] = [
-                //         'fila' => $key + 1,
-                //         'texto' => 'El producto no tiene nombre alguno, complete el campo',
-                //         'datos' => $row
-                //     ];
-                //     continue;
-                // }
-
-                if (empty($cantidad)) {
-                    $errores[] = [
-                        'fila' => $key + 1,
-                        'texto' => 'Ingrese la cantidad que desea tranferir',
-                        'datos' => $row
-                    ];
-                    continue;
-                }
-
-                if (empty($serie)) {
-                    $prod = Producto::where('nombre', $nombre)->first();
-                }else{
-                    if(empty($nombre)){
-                        $prod = Producto::where('numero_serie', $serie)->first();
-                    }else{
-                        $prod = Producto::where('nombre', $nombre)->where('numero_serie', $serie)->first();
-                    }
-                }
-
-                if (!$prod) {
-                    $errores[] = [
-                        'fila' => $key + 1,
-                        'texto' => 'No se encontro el producto, revise si los datos son correctos',
-                        'datos' => $row
-                    ];
-                    continue;
-                }
-
-                $detalle                     = new TransferenciaDetalle();
-                $detalle->usuario_creador_id = $usuario->id;
-                $detalle->transferencia_id   = $transferencia->id;
-                $detalle->producto_id        = $prod->id;
-                $detalle->cantidad           = $cantidad;
-                $detalle->save();
-
-                $mov                     = new Movimiento();
-                $mov->usuario_creador_id = $usuario->id;
-                $mov->producto_id        = $prod->id;
-                $mov->sucursal_id        = $de_sucursal_id;
-                $mov->ingreso            = 0;
-                $mov->salida             = $cantidad;
-                $mov->fecha              = date('Y-m-d H:i:s');
-                $mov->descripcion        = 'SALIDA POR TRANSFERENCIA';
-                $mov->save();
-
-                $contador++;
-
-            }
-
-            if (count($errores) > 0 && $contador == 0) {
-
-                $transferencia->usuario_eliminador_id             = $usuario->id;
-                $transferencia->save();
-
-                Transferencia::destroy($transferencia->id);
-
-                return [
-                    'estado' => 'error',
-                    'text'   => 'No se realizo ningun registro, revise su archivo excel.',
-                    'errores'=> $errores
-                ];
-            }
-
-            if(count($errores) > 0){
-                return [
-                    'estado' => 'warning',
-                    'titulo' => $contador == 0 ? 'ERROR!' : 'SE REGISTRO, PERO HAY OBSERVACIONES',
-                    'text'   => 'Algunos registros no pudieron ser importados',
-                    'errores'=> $errores
-                ];
-            }
-
-            if($contador == 0){
-                return ['estado' => 'error', 'text' => 'No se realizo ningun registro, revise su archivo excel.'];
-            }
-
-            $data = ['estado' => 'success', 'text' => 'Productos importados correctamente'] ;
-
-            // ESTO PASA SI ES SIN RECEPCION
-            if(!$conRecepcion){
-                $data = $this->guardarRecepcionTramsferencia($transferencia->id, $usuario);
-                if($data->estado){
-                    $data = ['estado' => 'success', 'text' => 'Productos importados correctamente'] ;
-                }else{
-                    $data = ['estado' => 'error', 'text' => 'Se produju un error al guardar la recepcion'] ;
-                }
-            }
-
-            return $data;
+            $producto = Producto::whereNull('numero_serie')->where('codigo', trim((string) $codigo))->first();
+            abort_if(!$producto || !is_numeric($cantidad) || $cantidad <= 0, 422,
+                'Revisa el código y la cantidad en la fila ' . ($indice + 3) . '.');
+            $filas[] = ['producto_id' => $producto->id, 'cantidad' => $cantidad];
         }
+        $request->merge([
+            'de_sucursal_id' => $datos['excel_sucursal_id'],
+            'a_sucursal_id' => $datos['excel_a_sucursal_id'],
+            'carrito' => json_encode($filas, JSON_THROW_ON_ERROR),
+            'con_recepcion' => $request->boolean('excel_con_recepcion'),
+        ]);
+        $resultado = $this->guardarTransferencia($request);
 
-        return ['estado' => 'error', 'text' => 'Petición inválida'];
+        return ['estado' => $resultado->estado ? 'success' : 'error', 'text' => $resultado->mensaje];
     }
 
-    private function guardarRecepcionTramsferencia($transferencia_id, User $usuario){
+    private function guardarRecepcionTramsferencia($transferencia_id, User $usuario)
+    {
+        return DB::transaction(function () use ($transferencia_id, $usuario) {
+            $transferencia = Transferencia::lockForUpdate()->findOrFail($transferencia_id);
+            if ($transferencia->estado === 'RECEPCIONADO') {
+                return Respuesta::success(null, 'La transferencia ya fue recibida.');
+            }
+            abort_unless($transferencia->estado === 'ENVIADO', 422, 'La transferencia no está pendiente de recepción.');
 
-        try {
-            $transferencia = Transferencia::find($transferencia_id);
             $transferencia->usuario_modificador_id = $usuario->id;
             $transferencia->usuario_recepciona_id = $usuario->id;
-            $transferencia->fecha_recepcion = date('Y-m-d H:i:s');
+            $transferencia->fecha_recepcion = now();
             $transferencia->estado = 'RECEPCIONADO';
             $transferencia->save();
 
             foreach ($transferencia->detalles as $fila) {
-                $mov = new Movimiento();
-                $mov->usuario_creador_id = $usuario->id;
-                $mov->producto_id = $fila->producto_id;
-                $mov->sucursal_id = $transferencia->a_sucursal_id;
-                $mov->salida = 0;
-                $mov->ingreso = $fila->cantidad;
-                $mov->fecha = date('Y-m-d H:i:s');
-                $mov->descripcion = 'INGRESO POR TRANSFERENCIA';
-                $mov->save();
+                Movimiento::create([
+                    'usuario_creador_id' => $usuario->id,
+                    'producto_id' => $fila->producto_id,
+                    'sucursal_id' => $transferencia->a_sucursal_id,
+                    'salida' => 0,
+                    'ingreso' => $fila->cantidad,
+                    'fecha' => now(),
+                    'descripcion' => 'INGRESO POR TRANSFERENCIA #' . $transferencia->id,
+                ]);
             }
 
-            $data = Respuesta::success(null, "Datos obtenidos correctamente");
-
-        } catch (\Exception $e) {
-            $data = Respuesta::error(null, "Error en la tramsferencia: ".$e->getMessage());
-        }
-
-        return $data;
-
+            return Respuesta::success(null, 'Transferencia recibida.');
+        }, 3);
     }
 }

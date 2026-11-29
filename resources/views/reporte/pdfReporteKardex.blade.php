@@ -1,12 +1,10 @@
 @php
     use Carbon\Carbon;
 
-    $path = public_path('assets/img/Logo_Click_Transparente.png');
-    $type = pathinfo($path, PATHINFO_EXTENSION);
-    $data = file_get_contents($path);
-    $base64 = 'data:image/' . $type . ';base64,' . base64_encode($data);
+
 @endphp
 
+@unless ($enPantalla ?? false)
 <style>
     body {
         font-family: DejaVu Sans, sans-serif;
@@ -65,40 +63,61 @@
 </style>
 
 <div style="position: relative; width: 100%; margin-bottom: 1px; height: 90px;">
-    <!-- Logo a la izquierda -->
-    <div style="position: absolute; top: 0; left: 0;">
-        <img src="{{ $base64 }}" alt="Logo" width="90">
-    </div>
+    <div>{{ config('app.name') }}</div>
 
     <!-- Texto completamente centrado -->
     <div style="text-align: center;">
         <h2 style="margin: 0; font-size: 13pt;">
             KARDEX
         </h2>
-        <p style="margin: 2pt 0; font-size: 12pt;">{{ $producto->numero_serie }} - {{ $producto->nombre }}</p>
+        <p style="margin: 2pt 0; font-size: 12pt;">{{ $producto->codigo ?? $producto->numero_serie }} · {{ $producto->nombre }} · {{ $producto->unidadMedida?->descripcion }}</p>
     </div>
 </div>
 
-<p><strong>Caracteristicas:</strong> {{ $producto->caracteristicas ?? '' }}</p>
-<p><strong>Multiuso:</strong> {{ $producto->multiuso ?? '' }}</p>
+@else
+    <div class="border rounded p-3 mb-3">
+        <strong>{{ $producto->codigo ?? $producto->numero_serie }} · {{ $producto->nombre }}</strong>
+        @if ($producto->unidadMedida)
+            <span class="text-muted ms-2">{{ $producto->unidadMedida->descripcion }}</span>
+        @endif
+    </div>
+    <div class="table-responsive">
+@endunless
 
-<table>
+<table @if ($enPantalla ?? false) class="table table-striped table-bordered align-middle" @endif>
     <thead>
         <tr>
             <th>Fecha</th>
             <th>Hora</th>
             <th>Sucursal</th>
-            <th>Detalle</th>
+            <th>Movimiento</th><th>Factura / Venta</th><th>Ingreso</th><th>Egreso</th><th>Saldo</th><th>Observación</th><th>Usuario</th>
         </tr>
     </thead>
     <tbody>
-    @foreach($movimientos as $mov)
+    @forelse($movimientos as $mov)
         <tr>
             <td>{{ Carbon::parse($mov->fecha)->format('d/m/Y') }}</td>
             <td>{{ Carbon::parse($mov->fecha)->format('H:i:s') }}</td>
             <td>{{ $mov->sucursal->nombre ?? '' }}</td>
-            <td>{{ $mov->descripcion }}</td>
+            <td>
+                {{ $mov->tipo ?? 'Movimiento' }}
+                @if (isset($mov->referencia))
+                    <br><small>{{ $mov->referencia }}</small>
+                @endif
+            </td>
+            <td>{{ $mov->factura ?? '—' }}</td>
+            <td>{{ $mov->ingreso ?? 0 }}</td><td>{{ $mov->salida ?? 0 }}</td><td>{{ number_format($mov->saldo, 2) }}</td>
+            <td>{{ $mov->descripcion }}</td><td>{{ $mov->usuario ?? '—' }}</td>
         </tr>
-    @endforeach
+    @empty
+        <tr><td colspan="10" class="text-center">No hay movimientos para los filtros seleccionados.</td></tr>
+    @endforelse
     </tbody>
+    <tfoot>
+        <tr><th colspan="5">Totales del período</th><th>{{ $movimientos->sum('ingreso') }}</th><th>{{ $movimientos->sum('salida') }}</th><td colspan="3"></td></tr>
+    </tfoot>
 </table>
+
+@if ($enPantalla ?? false)
+    </div>
+@endif

@@ -54,6 +54,9 @@
                         @endif
                     </td>
                     <td>
+                        @if ($caja->estado === 'Cerrado')
+                            <a class="btn btn-sm btn-light-primary" target="_blank" href="{{ route('caja.arqueo', $caja) }}">Imprimir arqueo</a>
+                        @endif
                         @rol(1)
                         <button class="btn btn-icon btn-sm btn-warning btn-circle" title="Editar caja" onclick='editarCaja(@json($caja))'><i class="fa fa-edit"></i></button>
                         @endrol

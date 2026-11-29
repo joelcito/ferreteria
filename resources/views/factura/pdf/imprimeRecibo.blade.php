@@ -137,74 +137,33 @@
             </tr>
         </tbody>
     </table>
-    @php
-        $detalles = $factura->detalles;
-        $totalSumaSubTotales = 0;
-    @endphp
-
     <table class="table">
-        <thead>
-            <tr>
-                <th @if ($titulo == 'Cotizacion') colspan="2" @endif>DETALLE</th>
-                @if ($titulo == 'Recibo') <th>SERIE</th>  @endif
-                <th>ACCESORIO</th>
-                <th>GARANTIA (Meses)</th>
-                <th>PRECIO</th>
-                <th>CANT.</th>
-                <th>DESC.</th>
-                <th>TOTAL</th>
-                <th>SUB TOT.</th>
-            </tr>
-        </thead>
+        <thead><tr><th>CÓDIGO</th><th>DESCRIPCIÓN</th><th>CANTIDAD</th><th>PRECIO UNITARIO</th><th>IMPORTE</th></tr></thead>
         <tbody>
-            @foreach ($detalles as $d)
-                @php
-                    $totalSumaSubTotales = $totalSumaSubTotales + ((float)$d->total - (float)$d->descuento);
-                @endphp
-                <tr>
-                    <td @if ($titulo == 'Cotizacion') colspan="2" @endif>{{ $d->nombre_producto }}</td>
-                    @if ($titulo == 'Recibo') <td>{{ $d->producto->numero_serie }}</td> @endif
-                    <td>
-                        @if ($d->accesorios)
-                            @php
-                                $accesorios = collect(json_decode($d->accesorios, true));
-                                $accesoriosAgrupados = $accesorios->groupBy('id');
-                            @endphp
-                            @foreach ($accesoriosAgrupados as $grupo)
-                                {{ $grupo->first()['nombre'] }} : {{ $grupo->count() }} <br>
-                            @endforeach
-                        @endif
-                    </td>
-                    <td>{{ $d->producto->garantia_venta }}</td>
-                    <td>{{ $d->precio }}</td>
-                    <td>{{ $d->cantidad }}</td>
-                    <td>{{ $d->descuento }}</td>
-                    <td>{{ $d->total }}</td>
-                    <td>{{ number_format($d->total - $d->descuento) }}</td>
-                </tr>
-            @endforeach
+        @foreach ($factura->detalles as $d)
+            <tr>
+                <td>{{ $d->producto?->codigo ?? '' }}</td>
+                <td>
+                    {{ $d->nombre_producto ?? $d->producto?->nombre }}
+                    @if (!empty($d->numero_serie ?? $d->producto?->numero_serie ?? null))
+                        <br><small>Serie: {{ $d->numero_serie ?? $d->producto?->numero_serie ?? null }}</small>
+                    @endif
+                    @if ($d->accesorios)
+                        @foreach (collect(json_decode($d->accesorios, true))->groupBy('id') as $grupo)
+                            <br><small>{{ $grupo->first()['nombre'] }} × {{ $grupo->count() }}</small>
+                        @endforeach
+                    @endif
+                </td>
+                <td>{{ $d->cantidad }}</td>
+                <td>{{ number_format($d->precio, 2) }}</td><td>{{ number_format($d->total - $d->descuento, 2) }}</td>
+            </tr>
+        @endforeach
         </tbody>
         <tfoot>
-            <tr>
-                <td colspan="8" style="text-align: right"><strong>TOTAL</strong></td>
-                <td colspan="1">{{ number_format($totalSumaSubTotales) }}</td>
-            </tr>
-            <tr>
-                <td colspan="8" style="text-align: right"><strong>DESCUENTO ADICIONAL</strong></td>
-                <td colspan="1">{{ number_format($factura->descuento_adicional) }}</td>
-            </tr>
-            <tr>
-                <td colspan="8" style="text-align: right"><strong>TOTAL VENTA</strong></td>
-                <td colspan="1">{{ number_format($factura->total) }}</td>
-            </tr>
-            {{-- <tr>
-                <td colspan="3"><strong>A CUENTA</strong></td>
-                <td colspan="2"></td>
-            </tr>
-            <tr>
-                <td colspan="3"><strong>SALDO</strong></td>
-                <td colspan="2"></td>
-            </tr> --}}
+            @if ($factura->descuento_adicional > 0)
+                <tr><th colspan="4">Descuento adicional</th><td>{{ number_format($factura->descuento_adicional, 2) }}</td></tr>
+            @endif
+            <tr><th colspan="4">Total Bs</th><td>{{ number_format($factura->total, 2) }}</td></tr>
         </tfoot>
     </table>
 
