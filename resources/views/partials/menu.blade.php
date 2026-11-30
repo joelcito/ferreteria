@@ -126,7 +126,7 @@
                     </div>
                 @endrol
                 @rol(1){{-- ADMIN --}}
-                    <div data-kt-menu-trigger="click"
+                    {{-- <div data-kt-menu-trigger="click"
                         class="menu-item menu-accordion {{ Request::is('sincronizacion/*', 'eventoSignificativo/*') ? 'show' : '' }}">
                         <!--begin:Menu link-->
                         <span class="menu-link">
@@ -148,7 +148,7 @@
                                 </a>
                             </div>
                         </div>
-                    </div>
+                    </div> --}}
                 @endrol
                 @rol(1,2,6){{-- ADMIN, VENDEDOR, COLABORADOR --}}
                     {{-- <div data-kt-menu-trigger="click"

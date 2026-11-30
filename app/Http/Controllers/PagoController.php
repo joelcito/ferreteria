@@ -51,57 +51,13 @@ class PagoController extends Controller
 
     public function ajaxListado(Request $request)
     {
-        if ($request->ajax()) {
-
-            // dd($request->all());
-            $sucursal_id = $request->input('sucursal_id');
-            $fecha_ini   = $request->input('fecha_ini');
-            $fecha_fin   = $request->input('fecha_fin');
-            // $caja_id     = $request->input('caja_id');
-            $usuario_id  = $request->input('usuario_id');
-
-            $query = Pago::with('factura')->select();
-
-            if ($sucursal_id != null) {
-                $sucursal      = Sucursal::find($sucursal_id);
-                $puntoVentasId = $sucursal->puntoVentas->pluck('id')->toArray();
-                $query->whereIn('pagos.punto_venta_id', $puntoVentasId);
-            }
-
-            if ($fecha_ini != null && $fecha_fin != null) {
-                $query->where('pagos.fecha', '>=', $fecha_ini . ' 00:00:00')
-                    ->where('pagos.fecha', '<=', $fecha_fin . ' 23:59:59');
-            }
-
-            if (Auth::user()->rol_id != 1) {
-                $query->where( 'pagos.punto_venta_id', Auth::user()->punto_venta_id );
-            }
-
-            if ($usuario_id != null) {
-                $query->where('pagos.usuario_creador_id', $usuario_id);
-            }
-
-            // dd(
-            //     $query->toSql(),
-            //     $sucursal_id,
-            //     $fecha_ini,
-            //     $fecha_fin,
-            //     $caja_id,
-            //     $usuario_id
-            // );
-
-            $pagos = $query->orderBy('pagos.id', 'desc')->get();
-            // $pagos = $query->orderBy('pagos.id', 'desc')->toSql();
-            // dd($pagos, $puntoVentasId, $fecha_ini ,$fecha_fin);
-
-            $valores = [
-                'listado' => view('pago.ajaxListado')->with(compact('pagos'))->render()
-            ];
-            $data = Respuesta::success($valores, "Datos obtenidos correctamente");
-        } else {
-            $data = Respuesta::error(null, "Error al obtener los datos");
+        if (!$request->ajax()) {
+            return Respuesta::error(null, 'No se pudieron cargar los movimientos.');
         }
-        return $data;
+
+        return Respuesta::success([
+            'listado' => view('pago.ajaxListado', $this->datosParteDiario($request, true))->render(),
+        ], 'Movimientos cargados.');
     }
 
     public function guardarTipoIngresoSalida(Request $request)
@@ -486,50 +442,53 @@ class PagoController extends Controller
         return $data;
     }
 
-    public function generaPdfPago(Request $request){
-
-        if($request->ajax()){
-
-            $sucursal_id = $request->input('sucursal_id');
-            $fecha_ini   = $request->input('fecha_ini');
-            $fecha_fin   = $request->input('fecha_fin');
-            $usuario_id  = $request->input('usuario_id');
-
-            $query = Pago::with(['factura', 'usuario', 'puntoVenta.sucursal'])->whereNull('pagos.fecha_anulacion');
-
-            if ($sucursal_id != null) {
-                $sucursal      = Sucursal::find($sucursal_id);
-                $puntoVentasId = $sucursal->puntoVentas->pluck('id')->toArray();
-                $query->whereIn('pagos.punto_venta_id', $puntoVentasId);
-            }
-
-            if ($fecha_ini != null && $fecha_fin != null) {
-                $query->where('pagos.fecha', '>=', $fecha_ini . ' 00:00:00')
-                    ->where('pagos.fecha', '<=', $fecha_fin . ' 23:59:59');
-            }
-
-            if (Auth::user()->rol_id != 1) {
-                $query->where(
-                    'pagos.punto_venta_id',
-                    Auth::user()->punto_venta_id
-                );
-            }
-
-            if ($usuario_id != null) {
-                $query->where('pagos.usuario_creador_id', $usuario_id);
-            }
-
-            $pagos = $query->orderBy('pagos.fecha')->orderBy('pagos.id')->get();
-
-            // Generar el PDF, configurando la orientación y el tamaño
-            $pdf = PDF::loadView('pago.pdf.generaPdfPago', compact('pagos'))
-            ->setPaper('letter', 'landscape'); // 'letter' es tamaño carta, 'landscape' es horizontal
-
-            // Forzar la descarga del PDF con un nombre específico
-            return $pdf->download('reporte_pagos.pdf');
-        }else{
-            $data = Respuesta::error(null, "Error en registro de datos.");
+    public function generaPdfPago(Request $request)
+    {
+        if (!$request->ajax()) {
+            return Respuesta::error(null, 'No se pudo generar el reporte.');
         }
-        return $data;
+
+        return PDF::loadView('pago.pdf.generaPdfPago', $this->datosParteDiario($request))
+            ->setPaper('letter', 'landscape')->download('reporte_pagos.pdf');
+    }
+
+    private function datosParteDiario(Request $request, bool $enPantalla = false): array
+    {
+        $filtros = $request->validate([
+            'sucursal_id' => 'nullable|integer|exists:sucursales,id',
+            'usuario_id' => 'nullable|integer|exists:users,id',
+            'fecha_ini' => 'required|date_format:Y-m-d',
+            'fecha_fin' => 'required|date_format:Y-m-d|after_or_equal:fecha_ini',
+        ]);
+        $usuario = $request->user();
+        $inicio = $filtros['fecha_ini'] . ' 00:00:00';
+        $fin = $filtros['fecha_fin'] . ' 23:59:59';
+        $consulta = Pago::query()->whereIn('pagos.estado', ['INGRESO', 'SALIDA'])
+            ->when($filtros['sucursal_id'] ?? null, fn ($q, $sucursal) => $q
+                ->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $sucursal)))
+            ->when($usuario->rol_id != 1, fn ($q) => $q->where('pagos.punto_venta_id', $usuario->punto_venta_id))
+            ->when($filtros['usuario_id'] ?? null, fn ($q, $id) => $q->where('pagos.usuario_creador_id', $id));
+
+        $saldoAnterior = (clone $consulta)->whereNull('pagos.fecha_anulacion')->where('pagos.fecha', '<', $inicio)
+            ->where(function ($q) use ($inicio) {
+                $q->whereNull('pagos.caja_id')->orWhereIn('pagos.caja_id', Caja::query()
+                    ->select('id')->where('fecha_apertura', '<', $inicio)
+                    ->where(fn ($turno) => $turno->whereNull('fecha_cierre')->orWhere('fecha_cierre', '>=', $inicio)));
+            })
+            ->selectRaw("COALESCE(SUM(CASE WHEN tipo_pago = 'EFECTIVO' THEN CASE WHEN estado = 'INGRESO' THEN monto ELSE -monto END ELSE 0 END), 0) as efectivo")
+            ->selectRaw("COALESCE(SUM(CASE WHEN tipo_pago = 'EFECTIVO' THEN 0 WHEN estado = 'INGRESO' THEN monto ELSE -monto END), 0) as banco")
+            ->first();
+        $fechaSaldoAnterior = \Carbon\Carbon::parse($filtros['fecha_ini'])->subDay()->format('d/m/Y');
+
+        $relaciones = ['factura', 'usuario', 'puntoVenta.sucursal'];
+        if ($enPantalla) {
+            $relaciones[] = 'caja';
+        }
+        $pagos = $consulta->with($relaciones)
+            ->when(!$enPantalla, fn ($q) => $q->whereNull('pagos.fecha_anulacion'))
+            ->whereBetween('pagos.fecha', [$inicio, $fin])
+            ->orderBy('pagos.fecha')->orderBy('pagos.id')->get();
+
+        return compact('pagos', 'saldoAnterior', 'fechaSaldoAnterior', 'enPantalla');
     }
 }

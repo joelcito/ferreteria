@@ -19,7 +19,7 @@
                 <div class="col-md-4">
                     <div class="fv-row mb-7">
                         <label class="required fw-semibold fs-6 mb-2">Monto Apertura</label>
-                        <input type="number" class="form-control form-control-sm" id="monto_apertura" name="monto_apertura" min="1" required >
+                        <input type="number" class="form-control form-control-sm" id="monto_apertura" name="monto_apertura" value="0" min="0" step="0.01" required>
                     </div>
                 </div>
                 <div class="col-md-8">

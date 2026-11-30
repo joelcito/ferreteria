@@ -94,10 +94,17 @@
         </tr>
     </thead>
     <tbody>
+    @foreach ($saldosAnteriores as $anterior)
+        <tr @if ($enPantalla ?? false) class="table-light" @endif>
+            <td>{{ $fechaSaldoAnterior }}</td><td>—</td><td>{{ $anterior['sucursal'] }}</td>
+            <th scope="row" colspan="2">Saldo anterior</th><td>—</td><td>—</td>
+            <td><strong>{{ number_format($anterior['saldo'], 2) }}</strong></td><td colspan="2"></td>
+        </tr>
+    @endforeach
     @forelse($movimientos as $mov)
         <tr>
             <td>{{ Carbon::parse($mov->fecha)->format('d/m/Y') }}</td>
-            <td>{{ Carbon::parse($mov->fecha)->format('H:i:s') }}</td>
+            <td>{{ ($mov->agrupado ?? false) ? '—' : Carbon::parse($mov->fecha)->format('H:i:s') }}</td>
             <td>{{ $mov->sucursal->nombre ?? '' }}</td>
             <td>
                 {{ $mov->tipo ?? 'Movimiento' }}

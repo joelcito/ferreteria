@@ -119,20 +119,6 @@
     </div>
     <!--end::Modal - Add task-->
 
-    <!--begin::Modal PAGO DEUDAS-->
-    <div class="modal fade" id="modalFormularioCambioProducto" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-xl">
-            <div class="modal-content">
-                <div class="modal-header" id="kt_modal_add_user_header">
-                    <h3 class="fw-bold">FORMULARIO DE CAMBIO</h3>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-
-        </div>
-        <!--end::Modal dialog-->
-    </div>
-    <!--end::Modal PAGO DEUDAS-->
-
     <!--begin::Content wrapper-->
     <div class="d-flex flex-column flex-column-fluid">
         <!--begin::Content-->
@@ -222,7 +208,7 @@
                             </div>
                         </form>
                         <div id="tabla_facturas">
-
+                            @include('factura.ajaxListadoFacturas')
                         </div>
                     </div>
                     <!--end::Card body-->
@@ -246,13 +232,22 @@
             }
         })
 
-        $(document).ready(function() {
+        function iniciarTablaVentas() {
+            const tabla = $('#kt_table_facturas');
+            if ($.fn.DataTable && tabla.find('tbody tr td[colspan]').length === 0) {
+                tabla.DataTable({
+                    dom: 't<"dt-footer row"<"col-md-5"i><"col-md-7"p>>',
+                    order: [],
+                    responsive: true,
+                    language: {
+                        info: 'Mostrando _START_ a _END_ de _TOTAL_ ventas',
+                        paginate: {previous: 'Anterior', next: 'Siguiente'}
+                    }
+                });
+            }
+        }
 
-            ajaxListado();
-
-            // $("#facturacion_datos_tipo_metodo_pago, #facturacion_datos_tipo_moneda, #tipo_documento").select2();
-
-        });
+        $(iniciarTablaVentas);
 
         function ajaxListado() {
 
@@ -273,9 +268,11 @@
                 data: datos,
                 success: function(data) {
                     if (data.estado) {
-                        $('#tabla_facturas').html(data.data.listado)
+                        $('#tabla_facturas').html(data.data.listado);
+                        iniciarTablaVentas();
                     } else {
-
+                        Swal.fire('No se pudo cargar el listado', data.mensaje, 'error');
+                        return;
                     }
 
                     // Ocultar SweetAlert2 cuando la solicitud sea exitosa
@@ -285,7 +282,7 @@
                 error: function(xhr) {
                     console.log(xhr.responseText);
                     Swal.close();
-                    Swal.fire('Error', xhr.responseText, 'error', 5000);
+                    Swal.fire('No se pudo cargar el listado', xhr.responseJSON?.message || 'Vuelve a intentar la búsqueda.', 'error');
                     // Ocultar SweetAlert2 cuando la solicitud sea exitosa
                 }
             })

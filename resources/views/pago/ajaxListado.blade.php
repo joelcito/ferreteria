@@ -1,167 +1,83 @@
-<div style="overflow-x: auto;">
-    <!--begin::Table-->
-    <table class="table align-middle table-row-dashed fs-6 gy-5" id="kt_table_users">
-        <thead>
-            <tr class="text-start text-muted fw-bold fs-7 text-uppercase gs-0">
-                <th>Sucursal</th>
-                <th>Fecha</th>
-                <th>Descripcion</th>
-                <th>Tipo Pago</th>
-                <th>Fac/Rec</th>
-                <th>Monto Efectivo</th>
-                <th>Monto Deposito</th>
-                <th>Estado</th>
-                <th>Usuario</th>
-                <th>Vigencia</th>
-                <th>Acciones</th>
+<div @if ($enPantalla) class="table-responsive" @endif>
+    <table class="{{ $enPantalla ? 'table table-sm table-bordered table-striped align-middle mb-0' : 'celdas' }}">
+        <thead @if ($enPantalla) class="table-light text-center" @endif>
+            <tr>
+                <th rowspan="2">Comprobante</th><th rowspan="2">Fecha</th><th rowspan="2">Sucursal</th>
+                <th rowspan="2">Usuario</th><th rowspan="2">Concepto</th><th rowspan="2">Medio</th>
+                <th colspan="3">Efectivo</th><th colspan="3">Banco / Tarjeta</th>
+                @if ($enPantalla)<th rowspan="2">Acciones</th>@endif
             </tr>
+            <tr><th>Ingreso Bs</th><th>Egreso Bs</th><th>Saldo Bs</th><th>Ingreso Bs</th><th>Egreso Bs</th><th>Saldo Bs</th></tr>
         </thead>
-        <tbody class="text-gray-600 fw-semibold">
+        <tbody>
             @php
-                $totalEfectivo = 0;
-                $totalTramsferencia = 0;
-                $totalVenta = 0;
+                $saldoEfectivo = (float) $saldoAnterior->efectivo;
+                $saldoBanco = (float) $saldoAnterior->banco;
+                $ingresoEfectivo = $egresoEfectivo = $ingresoBanco = $egresoBanco = 0;
+                $vigentes = 0;
             @endphp
+            <tr @if ($enPantalla) class="table-light" @endif>
+                <th colspan="6" scope="row">Saldo a fecha {{ $fechaSaldoAnterior }}</th>
+                <td>0.00</td><td>0.00</td><td>{{ number_format($saldoEfectivo, 2) }}</td>
+                <td>0.00</td><td>0.00</td><td>{{ number_format($saldoBanco, 2) }}</td>
+                @if ($enPantalla)<td></td>@endif
+            </tr>
             @forelse ($pagos as $pago)
-                {{-- <tr {{ $pago->apertura_caja == 'Si'? 'class="bg-light-danger"' : ''}} > --}}
-                {{-- <tr > --}}
-                <tr class="{{ $pago->apertura_caja == 'Si' ? 'bg-light-warning' : '' }}">
-                    <td>{{ $pago->puntoVenta->sucursal->nombre }}</td>
-                    <td>{{ \Carbon\Carbon::parse($pago->fecha)->format('d/m/Y H:i') }}</td>
-                    <td>{{ $pago->descripcion }}</td>
-                    <td>{{ $pago->tipo_pago }}</td>
-                    <td>
-                        @if ($pago->factura)
-                            @if ($pago->factura->facturado == 'Si')
-                                <span class="text-success">Fac. {{ $pago->factura->numero_factura }}</span>
-                            @else
-                                <span class="text-primary">Rec. {{ $pago->factura->numero_recibo }}</span>
-                            @endif
-                        @else
-                            N/A
-                        @endif
-                    </td>
-                    <td>
-                        @if ($pago->estado === 'INGRESO')
-                            @if ($pago->tipo_pago === 'EFECTIVO')
-                                {{ $pago->monto }}
-                            @else
-                                0.00
-                            @endif
-                        @elseif($pago->estado === 'SALIDA')
-                            @if ($pago->tipo_pago === 'EFECTIVO')
-                                {{ $pago->monto }}
-                            @else
-                                0.00
-                            @endif
-                        @endif
-                    </td>
-                    <td>
-                        @if ($pago->estado === 'INGRESO')
-                            @if ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR')
-                                {{ $pago->monto }}
-                            @else
-                                0.00
-                            @endif
-                        @elseif($pago->estado === 'SALIDA')
-                            @if ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR')
-                                {{ $pago->monto }}
-                            @else
-                                0.00
-                            @endif
-                        @endif
-                    </td>
-                    <td>
-                        @if ($pago->estado === 'INGRESO')
-                            <span class="badge badge-success">{{ $pago->estado }}</span>
-                        @else
-                            <span class="badge badge-danger">{{ $pago->estado }}</span>
-                        @endif
-                    </td>
-                    <td>{{ $pago->usuario->name }}</td>
-                    <td>
-                        @if (is_null($pago->fecha_anulacion))
-                            <span class="badge badge-success">Vigente</span>
-                        @else
-                            <span class="badge badge-danger">Anulado</span>
-                        @endif
-                    </td>
-                    <td>
-
-                        @if (is_null($pago->factura_id) && is_null($pago->fecha_anulacion) && is_null($pago->motivo_anulacion) && \Carbon\Carbon::parse($pago->fecha)->isToday())
-                            @if (!is_null($pago->usuario_modificador_id))
-                                <button class="btn btn-icon btn-sm btn-info btn-circle" onclick='verModificaciones(@json($pago))'><i class="fa fa-eye"></i></button>
-                            @endif
-                            <button class="btn btn-warning btn-circle btn-icon btn-sm" onclick='editarPago(@json($pago))'><i class="fa fa-edit"></i></button>
-                            <button class="btn btn-danger btn-circle btn-icon btn-sm" onclick='eliminarPago(@json($pago))'><i class="fa fa-trash"></i></button>
-                        @endif
-                    </td>
-                </tr>
                 @php
-                    if(is_null($pago->fecha_anulacion) && is_null($pago->motivo_anulacion)){
-                        if ($pago->estado === 'INGRESO') {
-                            if ($pago->tipo_pago === 'EFECTIVO') {
-                                $totalEfectivo = $totalEfectivo + $pago->monto;
-                            }
-                        } elseif ($pago->estado === 'SALIDA') {
-                            if ($pago->tipo_pago === 'EFECTIVO') {
-                                $totalEfectivo = $totalEfectivo - $pago->monto;
-                            }
-                        }
-
-                        if ($pago->estado === 'INGRESO') {
-                            if ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR') {
-                                $totalTramsferencia = $totalTramsferencia + $pago->monto;
-                            }
-                        } elseif ($pago->estado === 'SALIDA') {
-                            if ($pago->tipo_pago === 'TRANSFERENCIA' || $pago->tipo_pago === 'QR') {
-                                $totalTramsferencia = $totalTramsferencia - $pago->monto;
-                            }
-                        }
-                        $totalVenta = $pago->estado === 'INGRESO' ? $totalVenta + $pago->monto : $totalVenta - $pago->monto;
+                    $vigente = $pago->fecha_anulacion === null;
+                    $vigentes += (int) $vigente;
+                    $efectivo = $pago->tipo_pago === 'EFECTIVO';
+                    $entrada = $vigente && $pago->estado === 'INGRESO' ? $pago->monto : 0;
+                    $salida = $vigente && $pago->estado === 'SALIDA' ? $pago->monto : 0;
+                    if ($efectivo) {
+                        $ingresoEfectivo += $entrada;
+                        $egresoEfectivo += $salida;
+                        $saldoEfectivo += $entrada - $salida;
+                    } else {
+                        $ingresoBanco += $entrada;
+                        $egresoBanco += $salida;
+                        $saldoBanco += $entrada - $salida;
                     }
                 @endphp
+                <tr>
+                    <td>#{{ $pago->id }} @if ($pago->factura) · Venta {{ $pago->factura->numero_factura ?? $pago->factura->numero_recibo }} @endif</td>
+                    <td class="text-nowrap">{{ \Carbon\Carbon::parse($pago->fecha)->format('d/m/Y H:i') }}</td>
+                    <td>{{ $pago->puntoVenta?->sucursal?->nombre }}</td><td>{{ $pago->usuario?->name }}</td>
+                    <td>{{ $pago->descripcion }} @unless ($vigente)<span class="badge badge-light-danger">Anulado</span>@endunless</td>
+                    <td>{{ $pago->tipo_pago }}</td>
+                    <td class="text-end">{{ number_format($efectivo ? $entrada : 0, 2) }}</td>
+                    <td class="text-end">{{ number_format($efectivo ? $salida : 0, 2) }}</td>
+                    <td class="text-end">{{ number_format($saldoEfectivo, 2) }}</td>
+                    <td class="text-end">{{ number_format(!$efectivo ? $entrada : 0, 2) }}</td>
+                    <td class="text-end">{{ number_format(!$efectivo ? $salida : 0, 2) }}</td>
+                    <td class="text-end">{{ number_format($saldoBanco, 2) }}</td>
+                    @if ($enPantalla)
+                        <td class="text-nowrap">
+                            @if (auth()->user()->rol_id == 1 && $vigente && $pago->factura_id === null && $pago->apertura_caja !== 'Si' && $pago->caja?->estado === 'Abierta' && \Carbon\Carbon::parse($pago->fecha)->isToday())
+                                @if ($pago->usuario_modificador_id)
+                                    <button type="button" class="btn btn-icon btn-sm btn-light-info" title="Ver modificaciones" onclick='verModificaciones(@json($pago))'><i class="fa fa-eye"></i></button>
+                                @endif
+                                <button type="button" class="btn btn-icon btn-sm btn-light-warning" title="Editar" onclick='editarPago(@json($pago))'><i class="fa fa-edit"></i></button>
+                                <button type="button" class="btn btn-icon btn-sm btn-light-danger" title="Anular" onclick='eliminarPago(@json($pago))'><i class="fa fa-trash"></i></button>
+                            @endif
+                        </td>
+                    @endif
+                </tr>
             @empty
-                <h4 class="text-danger">No hay datos</h4>
+                <tr><td colspan="{{ $enPantalla ? 13 : 12 }}" class="text-center text-muted">No hay movimientos en este período.</td></tr>
             @endforelse
         </tbody>
-        <tfoot>
-            <tr class="bg-light-dark">
-                <th class="text-center" colspan="7"><b>TOTAL VENTA</b></th>
-                <th class="text-center" colspan="4">{{ number_format($totalVenta, 2) }}</th>
-            </tr>
+        <tfoot @if ($enPantalla) class="table-light fw-bold" @endif>
             <tr>
-                <th class="bg-light-info" colspan="7"><b>TOTALES</b></th>
-                <th class="bg-light-success"><b>TOTAL EFECTIVO</b></th>
-                <th class="bg-light-success">{{ number_format($totalEfectivo, 2) }}</th>
-                <th class="bg-light-primary"><b>TOTAL TRANSFERENCIA</b></th>
-                <th class="bg-light-primary">{{ number_format($totalTramsferencia, 2) }}</th>
+                <th colspan="6" scope="row">{{ $vigentes }} movimientos vigentes</th>
+                <th class="text-end">{{ number_format($ingresoEfectivo, 2) }}</th>
+                <th class="text-end">{{ number_format($egresoEfectivo, 2) }}</th>
+                <th class="text-end">{{ number_format($saldoEfectivo, 2) }}</th>
+                <th class="text-end">{{ number_format($ingresoBanco, 2) }}</th>
+                <th class="text-end">{{ number_format($egresoBanco, 2) }}</th>
+                <th class="text-end">{{ number_format($saldoBanco, 2) }}</th>
+                @if ($enPantalla)<td></td>@endif
             </tr>
         </tfoot>
     </table>
-    <!--end::Table-->
 </div>
-
-<script>
-    $(document).ready(function() {
-        $('#kt_table_users').DataTable({
-            lengthMenu: [10, 25, 50, 100], // Opciones de longitud de página
-            // dom: '<"dt-head row"<"col-md-6"l><"col-md-6"f>><"clear">t<"dt-footer row"<"col-md-5"i><"col-md-7"p>>', // Use dom for basic layout
-            dom: '<"dt-head row"><"clear">t<"dt-footer row"<"col-md-5"i><"col-md-7"p>>',
-            lengthChange: false,
-            searching: false,
-            language: {
-                paginate: {
-                    first: 'Primero',
-                    last: 'Último',
-                    next: 'Siguiente',
-                    previous: 'Anterior'
-                },
-                info: 'Mostrando _START_ a _END_ de _TOTAL_ registros',
-                emptyTable: 'No hay datos disponibles'
-            },
-            order: [],
-            responsive: true,
-        });
-    });
-</script>

@@ -28,6 +28,11 @@ class Pago extends Model
         'deleted_at'
     ];
 
+    public function caja()
+    {
+        return $this->belongsTo(Caja::class);
+    }
+
     public function factura(){
         return $this->belongsTo('App\Models\Factura', 'factura_id');
     }

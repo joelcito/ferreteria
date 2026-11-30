@@ -144,12 +144,13 @@
                     </td>
                 </tr>
             @empty
-                <h4 class="text-danger">No hay datos</h4>
+                <tr><td colspan="13" class="text-center text-muted py-6">No se encontraron ventas con estos filtros.</td></tr>
             @endforelse
         </tbody>
     </table>
 </div>
 
+@unless ($listadoVentas ?? false)
 <script>
     $(document).ready(function() {
         $('#kt_table_facturas').DataTable({
@@ -176,3 +177,4 @@
 
     });
 </script>
+@endunless

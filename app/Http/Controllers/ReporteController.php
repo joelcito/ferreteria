@@ -261,7 +261,9 @@ class ReporteController extends Controller
         $request->validate([
             'k_producto_id' => 'required|integer',
             'k_sucursal_id' => 'nullable|exists:sucursales,id',
-            'k_desde' => 'nullable|date_format:Y-m-d',
+            'k_desde' => 'required_if:k_saldo_anterior,1|nullable|date_format:Y-m-d',
+            'k_agrupado' => 'nullable|boolean',
+            'k_saldo_anterior' => 'nullable|boolean',
             'k_hasta' => 'nullable|date_format:Y-m-d|after_or_equal:k_desde',
         ]);
 
@@ -335,23 +337,63 @@ class ReporteController extends Controller
             return $items;
         });
 
-        // Combinar y ordenar por fecha ascendente
+        $desde = $request->input('k_desde');
+        $hasta = $request->input('k_hasta');
         $saldos = [];
-        $movimientos = $movimientos->concat($garantias)->sortBy('fecha')
+        $historial = $movimientos->concat($garantias)->sortBy(fn ($movimiento) => (string) $movimiento->fecha)
             ->map(function ($movimiento) use (&$saldos) {
                 $id = $movimiento->sucursal?->id ?? 0;
-                $saldos[$id] = ($saldos[$id] ?? 0) + ($movimiento->ingreso ?? 0) - ($movimiento->salida ?? 0);
+                $saldos[$id] = round(($saldos[$id] ?? 0) + ($movimiento->ingreso ?? 0) - ($movimiento->salida ?? 0), 2);
                 $movimiento->saldo = $saldos[$id];
 
                 return $movimiento;
-            })->filter(function ($movimiento) use ($request) {
-                $fecha = substr((string) $movimiento->fecha, 0, 10);
-
-                return (! $request->k_desde || $fecha >= $request->k_desde)
-                    && (! $request->k_hasta || $fecha <= $request->k_hasta);
             });
 
-        return compact('movimientos', 'producto');
+        $movimientos = $historial->filter(function ($movimiento) use ($desde, $hasta) {
+            $fecha = substr((string) $movimiento->fecha, 0, 10);
+
+            return (!$desde || $fecha >= $desde) && (!$hasta || $fecha <= $hasta);
+        });
+
+        $saldosAnteriores = collect();
+        $fechaSaldoAnterior = null;
+        if ($request->boolean('k_saldo_anterior')) {
+            $fechaSaldoAnterior = Carbon::parse($desde)->subDay()->format('d/m/Y');
+            $porSucursal = $historial->groupBy(fn ($movimiento) => $movimiento->sucursal?->id ?? 0);
+            $saldosAnteriores = $porSucursal->map(function ($filas) use ($desde, $hasta) {
+                $primera = $filas->first();
+                $anterior = $filas->last(fn ($movimiento) => substr((string) $movimiento->fecha, 0, 10) < $desde);
+                if (!$anterior && $hasta && substr((string) $primera->fecha, 0, 10) > $hasta) {
+                    return null;
+                }
+
+                return [
+                    'sucursal' => $primera->sucursal?->nombre ?? 'Sin sucursal',
+                    'saldo' => $anterior?->saldo ?? 0,
+                ];
+            })->filter()->sortBy('sucursal');
+
+            if ($saldosAnteriores->isEmpty()) {
+                $saldosAnteriores->push(['sucursal' => $sucursal ? Sucursal::find($sucursal)?->nombre : 'Todas', 'saldo' => 0]);
+            }
+        }
+
+        if ($request->boolean('k_agrupado')) {
+            $movimientos = $movimientos->groupBy(fn ($movimiento) =>
+                substr((string) $movimiento->fecha, 0, 10) . '|' . ($movimiento->sucursal?->id ?? 0)
+            )->map(fn ($filas) => (object) [
+                'fecha' => $filas->first()->fecha,
+                'sucursal' => $filas->first()->sucursal,
+                'tipo' => 'Resumen diario',
+                'ingreso' => $filas->sum('ingreso'),
+                'salida' => $filas->sum('salida'),
+                'saldo' => $filas->last()->saldo,
+                'descripcion' => $filas->count() . ' movimientos',
+                'agrupado' => true,
+            ]);
+        }
+
+        return compact('movimientos', 'producto', 'saldosAnteriores', 'fechaSaldoAnterior');
     }
 
     public function generarExcelProductoSubidoMasivo(Request $request)

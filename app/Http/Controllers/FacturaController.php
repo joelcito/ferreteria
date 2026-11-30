@@ -404,7 +404,7 @@ class FacturaController extends Controller
         }
 
 
-        return view('factura.listado')->with(compact('siat_motivo_anulaciones', 'clientes', 'vendedores', 'sucursales'));
+        return view('factura.listado', compact('siat_motivo_anulaciones', 'clientes', 'vendedores', 'sucursales') + $this->datosListadoVentas($request));
 
     }
 
@@ -416,127 +416,102 @@ class FacturaController extends Controller
 
     }
 
-    public function ajaxListadoFacturas(Request $request){
-        if($request->ajax()){
-
-            // dd($request->all());
-
-            // $this->inicializarVariables();
-
-            $usuario    = Auth::user();
-            $usuario_id = Auth::user()->id;
-
-            // if(!Auth::user()->isAdmin()){
-            //     // DE AQUI ESE EL ANTIGUO
-            //     $punto_venta_id = Auth::user()->punto_venta_id;
-            //     $punto_venta    = PuntoVenta::find($punto_venta_id);
-            //     $sucursal_id    = $punto_venta->sucursal->id;
-            // }
-
-            // DE AQUI ESE EL ANTIGUO
-
-            // $query = Factura::select('*')
-            $query = Factura::select(
-                'facturas.numero_cafc',
-                'facturas.estado',
-                'facturas.codigo_descripcion',
-                'facturas.tipo_factura',
-                'facturas.uso_cafc',
-                'facturas.nit',
-                'facturas.cuf',
-                'facturas.id',
-                'facturas.fecha',
-                'facturas.total',
-                'facturas.numero_factura',
-                'facturas.usuario_creador_id',
-                'facturas.usuario_vendedor_id',
-                'facturas.facturado',
-                'facturas.numero_recibo',
-                'facturas.sucursal_id',
-                'facturas.motivo_anulacion',
-                'facturas.descripcion',
-                'facturas.estado_pago',
-                'clientes.cedula',
-                'clientes.nombres',
-                'clientes.ap_paterno',
-                'clientes.ap_materno',
-            )
-                ->join('clientes', 'clientes.id', '=', 'facturas.cliente_id')
-                ->where('facturas.facturado', 'No');
-            // ->where('facturas.sucursal_id', $sucursal_id)
-            // ->where('facturas.punto_venta_id', $punto_venta_id)
-            // ->whereNull('facturas.codigo_descripcion')
-            // ->whereNotNull('facturas.numero_factura')
-            // ->whereNull('facturas.numero_recibo')
-
-            if(Auth::user()->rol_id != 1){
-                if(Auth::user()->rol_id == 6){
-                    $query->where('facturas.sucursal_id', Auth::user()->punto_venta->sucursal->id)
-                        ->where('facturas.punto_venta_id', Auth::user()->punto_venta->id)
-                        ;
-                }else{
-                    $query->where('facturas.sucursal_id', Auth::user()->punto_venta->sucursal->id)
-                            ->where('facturas.punto_venta_id', Auth::user()->punto_venta->id)
-                            ->where('facturas.usuario_vendedor_id', Auth::user()->id);
-                }
-            }
-
-            if ($request->filled('buscar_cliente_id')) {
-                $query->where('clientes.id', $request->input('buscar_cliente_id'));
-            }
-            if (in_array($request->input('buscar_estado_pago'), ['PENDIENTE', 'PAGADO', 'DEUDA'], true)) {
-                $query->where('facturas.estado_pago', $request->input('buscar_estado_pago'));
-            }
-
-            if (!is_null($request->input('buscar_sucursal_id'))) {
-                $sucursal_id = $request->input('buscar_sucursal_id');
-                $query->where('facturas.sucursal_id', $sucursal_id);
-            }
-
-
-
-            if (!is_null($request->input('buscar_vendedor_id'))) {
-                $vendedor_id = $request->input('buscar_vendedor_id');
-                $query->where('facturas.usuario_vendedor_id', $vendedor_id);
-            }
-
-            if(!is_null($request->input('buscar_fecha_inicio')) && !is_null($request->input('buscar_fecha_fin'))){
-                $fecha_ini = $request->input('buscar_fecha_inicio');
-                $fecha_fin = $request->input('buscar_fecha_fin');
-                $query->whereBetween('facturas.fecha', [$fecha_ini." 00:00:00", $fecha_fin." 23:59:59"]);
-            }
-
-            if(
-                !is_null($request->input('buscar_cliente_id')) &&
-                !is_null($request->input('buscar_vendedor_id')) &&
-                !is_null($request->input('buscar_fecha_inicio')) &&
-                !is_null($request->input('buscar_fecha_fin'))
-            ){
-                $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(500)->get();
-            }else{
-                $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(100)->get();
-                // $facturas = $query->orderBy('facturas.id', 'desc')->with('empresa')->get();
-            }
-
-            // $urlApiServicioSiat = new UrlApiServicio();
-            // $UrlVerificaFactura = $urlApiServicioSiat->getUrlVerificaFactura($this->codigo_ambiente);
-            // $url_verifica_factura = $UrlVerificaFactura->url_servicio;
-            // $nitEmpresa = $this->nit;
-
-            $url_verifica_factura = null;
-            $nitEmpresa = null;
-
-            $valores = [
-                'listado' => view('factura.ajaxListadoFacturas')->with(compact('facturas', 'url_verifica_factura', 'nitEmpresa'))->render()
-            ];
-            $data = Respuesta::success($valores, "Datos obtenidos correctamente");
-
-        }else{
-            // $data['text']   = 'No existe';
-            // $data['estado'] = 'error';
-            $data = Respuesta::error(null, "No existe");
+    public function ajaxListadoFacturas(Request $request)
+    {
+        if (!$request->ajax()) {
+            return Respuesta::error(null, 'No existe');
         }
-        return $data;
+
+        return Respuesta::success([
+            'listado' => view('factura.ajaxListadoFacturas', $this->datosListadoVentas($request))->render(),
+        ], 'Datos obtenidos correctamente.');
+    }
+
+    private function datosListadoVentas(Request $request): array
+    {
+        $query = Factura::select(
+            'facturas.numero_cafc',
+            'facturas.estado',
+            'facturas.codigo_descripcion',
+            'facturas.tipo_factura',
+            'facturas.uso_cafc',
+            'facturas.nit',
+            'facturas.cuf',
+            'facturas.id',
+            'facturas.fecha',
+            'facturas.total',
+            'facturas.numero_factura',
+            'facturas.usuario_creador_id',
+            'facturas.usuario_vendedor_id',
+            'facturas.facturado',
+            'facturas.numero_recibo',
+            'facturas.sucursal_id',
+            'facturas.motivo_anulacion',
+            'facturas.descripcion',
+            'facturas.estado_pago',
+            'clientes.cedula',
+            'clientes.nombres',
+            'clientes.ap_paterno',
+            'clientes.ap_materno',
+        )
+            ->join('clientes', 'clientes.id', '=', 'facturas.cliente_id')
+            ->where('facturas.facturado', 'No');
+        // ->where('facturas.sucursal_id', $sucursal_id)
+        // ->where('facturas.punto_venta_id', $punto_venta_id)
+        // ->whereNull('facturas.codigo_descripcion')
+        // ->whereNotNull('facturas.numero_factura')
+        // ->whereNull('facturas.numero_recibo')
+
+        if(Auth::user()->rol_id != 1){
+            if(Auth::user()->rol_id == 6){
+                $query->where('facturas.sucursal_id', Auth::user()->punto_venta->sucursal->id)
+                    ->where('facturas.punto_venta_id', Auth::user()->punto_venta->id)
+                    ;
+            }else{
+                $query->where('facturas.sucursal_id', Auth::user()->punto_venta->sucursal->id)
+                        ->where('facturas.punto_venta_id', Auth::user()->punto_venta->id)
+                        ->where('facturas.usuario_vendedor_id', Auth::user()->id);
+            }
+        }
+
+        if ($request->filled('buscar_cliente_id')) {
+            $query->where('clientes.id', $request->input('buscar_cliente_id'));
+        }
+        if (in_array($request->input('buscar_estado_pago'), ['PENDIENTE', 'PAGADO', 'DEUDA'], true)) {
+            $query->where('facturas.estado_pago', $request->input('buscar_estado_pago'));
+        }
+
+        if (!is_null($request->input('buscar_sucursal_id'))) {
+            $sucursal_id = $request->input('buscar_sucursal_id');
+            $query->where('facturas.sucursal_id', $sucursal_id);
+        }
+
+
+
+        if (!is_null($request->input('buscar_vendedor_id'))) {
+            $vendedor_id = $request->input('buscar_vendedor_id');
+            $query->where('facturas.usuario_vendedor_id', $vendedor_id);
+        }
+
+        if(!is_null($request->input('buscar_fecha_inicio')) && !is_null($request->input('buscar_fecha_fin'))){
+            $fecha_ini = $request->input('buscar_fecha_inicio');
+            $fecha_fin = $request->input('buscar_fecha_fin');
+            $query->whereBetween('facturas.fecha', [$fecha_ini." 00:00:00", $fecha_fin." 23:59:59"]);
+        }
+
+        if(
+            !is_null($request->input('buscar_cliente_id')) &&
+            !is_null($request->input('buscar_vendedor_id')) &&
+            !is_null($request->input('buscar_fecha_inicio')) &&
+            !is_null($request->input('buscar_fecha_fin'))
+        ){
+            $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(500)->get();
+        }else{
+            $facturas = $query->with(['sucursal', 'vendedor', 'usuarioCreador', 'detalles.producto.proveedor'])->orderByDesc('facturas.id')->limit(100)->get();
+            // $facturas = $query->orderBy('facturas.id', 'desc')->with('empresa')->get();
+        }
+
+        return ['facturas' => $facturas, 'url_verifica_factura' => null, 'nitEmpresa' => null, 'listadoVentas' => true];
     }
 
     public function ajaxListadoFacturasVenta(Request $request){

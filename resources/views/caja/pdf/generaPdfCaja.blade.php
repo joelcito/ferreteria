@@ -1,168 +1,105 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <title>Lista de Cajas</title>
+    <title>Cierre y arqueo de caja</title>
     <style>
-        @page {
-            margin: 0cm 0cm;
-            font-family: Arial;
-        }
-
-        body {
-            margin: 3cm 1cm 1cm;
-        }
-
-        header {
-            position        : fixed;
-            top             : 1cm;
-            left            : 1cm;
-            right           : 1cm;
-            height          : 2cm;
-            background-color: #ffffff;
-            color           : black;
-            text-align      : center;
-            line-height     : 50px;
-        }
-
-        footer {
-            position        : fixed;
-            bottom          : 0cm;
-            left            : 1cm;
-            right           : 1cm;
-            height          : 2cm;
-            background-color: #fff;
-            color           : black;
-            text-align      : center;
-            line-height     : 35px;
-        }
-
-        .bordes {
-            /* border: #24486C 1px solid; */
-            border: 1px solid;
-            border-collapse: collapse;
-        }
-
-        table.celdas {
-            width: 100%;
-            background-color: #fff;
-            /* border: 1px solid; */
-            border-collapse: collapse;
-        }
-
-        .celdas th {
-            height: 10px;
-            background-color: #E0E0E0;
-            /* color: #fff; */
-        }
-
-        .celdas td {
-            height: 12px;
-        }
-
-        .celdas th, .celdas td {
-            border    : 1px solid black;
-            padding   : 2px;
-            text-align: center;
-        }
-
-        .celdabg {
-            /* background-color: #E1ECF4; */
-            background-color: #ffffff;
-        }
-
+        @page { margin: 30px 42px; }
+        body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #111; }
+        h1 { margin: 0; font-size: 13px; text-align: center; }
+        h2 { font-size: 11px; margin: 12px 0 3px; text-align: center; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 2px 4px; }
+        .detalle th { text-align: right; }
+        .detalle th:first-child, .detalle td:first-child { text-align: left; width: 48%; }
+        .detalle td, .derecha { text-align: right; }
+        .totales { border-top: 1px solid #111; font-weight: bold; }
+        .cortes { width: 48%; margin: 0 auto; text-align: right; }
+        .cortes td, .cortes thead th { border-left: 1px solid #111; border-right: 1px solid #111; }
+        .cortes thead { border-top: 1px solid #111; border-bottom: 1px solid #111; }
+        .resumen { width: 55%; margin: 14px 0 0 10%; }
+        .firmas { margin-top: 25px; text-align: center; }
+        .firmas td { width: 50%; }
+        .linea-firma { display: block; border-top: 1px solid #111; margin: 0 27px; padding-top: 4px; }
     </style>
 </head>
 <body>
-    <header>
-        <table style="width:100%">
-            <tr>
-                <td style="text-align:center; font-family: 'Times New Roman', Times, serif; font-size:20px; line-height:100%">
-                    <strong>IMPORTADORA CLICK</strong>
-                </td>
-            </tr>
-            <tr>
-                <td style="text-align:center; font-family: 'Times New Roman', Times, serif; font-size:12px; line-height:100%">
-                    <strong>LISTA DE CAJAS</strong>
-                </td>
-            </tr>
-            <tr>
-                <td style="text-align:center; font-family: 'Times New Roman', Times, serif; font-size:15px; line-height:100%">
-                    <strong>{{ date('d/m/Y H:i:s') }}</strong>
-                </td>
-            </tr>
-        </table>
-        <hr>
-    </header>
-    <main>
-        <table cellpadding="1" class="celdas" style="font-family: 'Times New Roman', Times, serif; font-size:10px; text-align:center">
-            <tr>
-                <th>SUCURSAL</th>
-                <th>USUARIO</th>
-                <th>DESCRIPCION</th>
-                <th>FECHA APERTURA</th>
-                <th>MONTO APERTURA</th>
-                <th>FECHA CIERRE</th>
-                <th>MONTO CIERRE</th>
-                <th>TOTAL VENTA</th>
-                <th>TOTAL CONTADO</th>
-                <th>OTRO INGRESO</th>
-                <th>QR</th>
-                <th>TRANSFERENCIA</th>
-                <th>TOTAL SALIDA</th>
-                <th>SALDO</th>
-                <th>ESTADO</th>
-            </tr>
-            @php
-                $totalVenta = 0;
-            @endphp
-            @foreach ( $cajas as $key => $caja)
-                {{-- @php
-                    $totalVenta  = $totalVenta + $pago->monto;
-                @endphp --}}
+@forelse ($arqueos as ['caja' => $caja, 'resumenArqueo' => $resumenArqueo])
+    @if (!$loop->first)
+        <div style="page-break-before: always"></div>
+    @endif
+    @php
+        $sucursal = $caja->puntoVenta?->sucursal?->nombre;
+        $responsable = $caja->usuario?->name;
+        $cierre = \Carbon\Carbon::parse($caja->fecha_cierre);
+        $efectivo = $resumenArqueo['medios']['EFECTIVO'];
+        $banco = collect($resumenArqueo['medios'])->except('EFECTIVO');
+        $saldoBanco = $banco->sum('ingreso') - $banco->sum('egreso');
+        $totalContado = (float) $caja->monto_cierre;
+        $diferencia = (float) $caja->saldo;
+        $efectivoEsperado = $caja->arqueo !== null ? $totalContado - $diferencia : $resumenArqueo['efectivo_esperado'];
+        $formato = fn ($importe) => number_format((float) $importe, 2);
+    @endphp
+    <h1>CIERRE DE CAJA - {{ $sucursal }} - {{ $responsable }}</h1>
+    <div style="text-align: center">Al {{ $cierre->format('d-m-Y') }} · Turno N.º {{ $caja->id }}</div>
+    <div class="derecha" style="margin-bottom: 8px">Fecha {{ $cierre->format('d-m-Y') }} · Hrs {{ $cierre->format('H:i:s') }}</div>
+
+    <table class="detalle">
+        <thead><tr><th>EFECTIVO</th><th>Ingreso Bs</th><th>Egreso Bs</th><th>Saldo efectivo</th></tr></thead>
+        <tbody>
+            <tr><td>Saldo inicial</td><td></td><td></td><td>{{ $formato($resumenArqueo['fondo']) }}</td></tr>
+            <tr><td>Cobros de ventas en efectivo</td><td>{{ $formato($resumenArqueo['cobros_efectivo']) }}</td><td></td><td></td></tr>
+            <tr><td>Otros ingresos en efectivo</td><td>{{ $formato($efectivo['ingreso'] - $resumenArqueo['cobros_efectivo']) }}</td><td></td><td></td></tr>
+            <tr><td>Salidas en efectivo</td><td></td><td>{{ $formato($efectivo['egreso']) }}</td><td></td></tr>
+            <tr class="totales"><td>Totales</td><td>{{ $formato($efectivo['ingreso']) }}</td><td>{{ $formato($efectivo['egreso']) }}</td><td>{{ $formato($efectivoEsperado) }}</td></tr>
+        </tbody>
+    </table>
+
+    <table class="detalle" style="margin-top: 10px">
+        <thead><tr><th>BANCO - TARJETA</th><th>Ingreso Bs</th><th>Egreso Bs</th><th>Saldo banco-tarjeta</th></tr></thead>
+        <tbody>
+            @foreach (['QR' => 'QR', 'TRANSFERENCIA' => 'Transferencia', 'TARJETA' => 'Tarjeta'] as $medio => $nombre)
                 <tr>
-                    <td>{{ $caja->puntoVenta->sucursal->nombre }}</td>
-                    <td>{{ $caja->usuario->name }}</td>
-                    <td>{{ $caja->descripcion }}</td>
-                    <td>{{ $caja->fecha_apertura }}</td>
-                    <td>{{ $caja->monto_apertura }}</td>
-                    <td>{{ $caja->fecha_cierre }}</td>
-                    <td>{{ $caja->monto_cierre }}</td>
-                    <td>{{ $caja->total_venta }}</td>
-                    <td>{{ $caja->venta_contado }}</td>
-                    <td>{{ $caja->otro_ingreso }}</td>
-                    <td>{{ $caja->total_qr }}</td>
-                    <td>{{ $caja->total_transferencia }}</td>
-                    <td>{{ $caja->total_salida }}</td>
-                    <td>{{ $caja->saldo }}</td>
-                    <td>{{ $caja->estado }}</td>
+                    <td>{{ $nombre }}</td><td>{{ $formato($banco[$medio]['ingreso']) }}</td>
+                    <td>{{ $formato($banco[$medio]['egreso']) }}</td><td></td>
                 </tr>
             @endforeach
-            {{-- <tr>
-                <th colspan="6">TOTAL VENTA</th>
-                <th>{{ number_format($totalVenta, 2) }}</th>
-            </tr> --}}
-        </table>
-        @foreach ($cajas as $caja)
-            @if ($caja->arqueo)
-                <h3>Arqueo {{ $caja->id }} · {{ $caja->puntoVenta?->sucursal?->nombre }}</h3>
-                <p>Responsable {{ $caja->usuario?->name }} ? Cierre {{ $caja->fecha_cierre }}</p>
-                <table class="celdas">
-                    <tr><th>Corte Bs</th><th>Cantidad</th><th>Importe Bs</th></tr>
-                    @foreach ($caja->arqueo as $corte => $cantidad)
-                        <tr><td>{{ number_format($corte / 100, 2) }}</td><td>{{ $cantidad }}</td><td>{{ number_format($corte * $cantidad / 100, 2) }}</td></tr>
-                    @endforeach
-                    <tr><th colspan="2">Total contado</th><td>{{ $caja->monto_cierre }}</td></tr>
-                    <tr><th colspan="2">Efectivo esperado</th><td>{{ number_format($caja->monto_cierre - $caja->saldo, 2) }}</td></tr>
-                    <tr><th colspan="2">Diferencia</th><td>{{ $caja->saldo }}</td></tr>
-                </table>
-                <p>Fondo de apertura Bs {{ $caja->monto_apertura }} ? QR/Banco Bs {{ number_format($caja->total_qr + $caja->total_transferencia, 2) }}</p>
-                <p>{{ $caja->descripcion_cierre }}</p>
-                <p>____________________ Responsable &nbsp;&nbsp; ____________________ Administración</p>
-            @endif
-        @endforeach
-    </main>
+            <tr class="totales"><td>Totales</td><td>{{ $formato($banco->sum('ingreso')) }}</td><td>{{ $formato($banco->sum('egreso')) }}</td><td>{{ $formato($saldoBanco) }}</td></tr>
+        </tbody>
+    </table>
+
+    <h2>Arqueo de caja - {{ $sucursal }}</h2>
+    <table class="cortes">
+        <thead>
+            <tr><th colspan="3" style="text-align: center">BOLIVIANOS</th></tr>
+            <tr><th>CORTES</th><th>CANTIDAD</th><th>IMPORTE</th></tr>
+        </thead>
+        <tbody>
+            @forelse ($caja->arqueo ?? [] as $corte => $cantidad)
+                <tr><td>{{ $corte / 100 }}</td><td>{{ $cantidad }}</td><td>{{ $formato($corte * $cantidad / 100) }}</td></tr>
+            @empty
+                <tr><td colspan="3" style="text-align: center">Sin conteo por cortes registrado.</td></tr>
+            @endforelse
+        </tbody>
+        <tfoot><tr class="totales"><th>Total</th><td></td><td>{{ $formato($totalContado) }}</td></tr></tfoot>
+    </table>
+    <table class="resumen">
+        <tr><td>Total arqueo</td><td>Bs</td><td class="derecha">{{ $formato($totalContado) }}</td></tr>
+        <tr><td>Total efectivo esperado</td><td>Bs</td><td class="derecha">{{ $formato($efectivoEsperado) }}</td></tr>
+        <tr><td>Total banco</td><td>Bs</td><td class="derecha">{{ $formato($saldoBanco) }}</td></tr>
+        <tr><td>Fondo de cambio</td><td>Bs</td><td class="derecha">{{ $formato($resumenArqueo['fondo']) }}</td></tr>
+        <tr><td>Monto a depositar al banco</td><td>Bs</td><td class="derecha">{{ $formato(max(0, $totalContado - $resumenArqueo['fondo'])) }}</td></tr>
+        <tr class="totales"><td>Diferencia</td><td>Bs</td><td class="derecha">{{ $formato($diferencia) }}</td></tr>
+    </table>
+    <p style="margin: 12px 0 2px">Observación: {{ $caja->descripcion_cierre }}</p>
+    <div>Impreso: {{ now()->format('d-m-Y, H:i:s') }}</div>
+    <table class="firmas"><tr>
+        <td><span class="linea-firma">Encargado de caja: {{ $responsable }}</span></td>
+        <td><span class="linea-firma">Gerencia Comercial</span></td>
+    </tr></table>
+@empty
+    <h1>CIERRE Y ARQUEO DE CAJA</h1>
+    <p style="text-align: center">No hay turnos cerrados para los filtros seleccionados.</p>
+@endforelse
 </body>
 </html>

@@ -99,20 +99,60 @@ class CajaController extends Controller
             $caja->punto_venta_id = $punto->id;
             $caja->save();
 
-            $pago                     = new Pago();
-            $pago->usuario_creador_id = $usuario->id;
-            $pago->caja_id = $caja->id;
-            $pago->punto_venta_id = $punto->id;
-            $pago->monto = $caja->monto_apertura;
-            $pago->fecha = now();
-            $pago->descripcion = 'Fondo de apertura';
-            $pago->apertura_caja = 'Si';
-            $pago->tipo_pago = 'EFECTIVO';
-            $pago->estado = 'INGRESO';
-            $pago->save();
+            if ((float) $caja->monto_apertura > 0) {
+                Pago::create([
+                    'usuario_creador_id' => $usuario->id,
+                    'caja_id' => $caja->id,
+                    'punto_venta_id' => $punto->id,
+                    'monto' => $caja->monto_apertura,
+                    'fecha' => now(),
+                    'descripcion' => 'Fondo de apertura',
+                    'apertura_caja' => 'Si',
+                    'tipo_pago' => 'EFECTIVO',
+                    'estado' => 'INGRESO',
+                ]);
+            }
 
             return Respuesta::success(null, 'Caja abierta.');
         });
+    }
+
+    public function resumenCierre(Caja $caja, Request $request)
+    {
+        $usuario = $request->user();
+        abort_unless($caja->usuario_id == $usuario->id && $caja->puntoVenta?->sucursal_id == $usuario->puntoVenta?->sucursal_id, 403);
+        abort_unless($caja->estado === 'Abierta', 404);
+
+        return response()->json($this->resumenTurno($caja, $this->pagosTurno($caja)));
+    }
+
+    private function pagosTurno(Caja $caja)
+    {
+        return $this->consultaPagosTurno()->where('caja_id', $caja->id)->get();
+    }
+
+    private function consultaPagosTurno()
+    {
+        return Pago::where('apertura_caja', 'No')->whereNull('fecha_anulacion');
+    }
+
+    private function resumenTurno(Caja $caja, $pagos): array
+    {
+        $medios = [];
+        foreach (['EFECTIVO', 'QR', 'TRANSFERENCIA', 'TARJETA'] as $medio) {
+            $movimientos = $pagos->where('tipo_pago', $medio);
+            $medios[$medio] = [
+                'ingreso' => $movimientos->where('estado', 'INGRESO')->sum('monto'),
+                'egreso' => $movimientos->where('estado', 'SALIDA')->sum('monto'),
+            ];
+        }
+        $fondo = (float) $caja->monto_apertura;
+
+        return [
+            'medios' => $medios,
+            'fondo' => $fondo,
+            'efectivo_esperado' => round($fondo + $medios['EFECTIVO']['ingreso'] - $medios['EFECTIVO']['egreso'], 2),
+        ];
     }
 
     public function guardarCerrarCaja(Request $request){
@@ -135,10 +175,8 @@ class CajaController extends Controller
                 $arqueo[$corte] = (int) ($datos['cortes'][$corte] ?? 0);
                 $sumado += $corte * $arqueo[$corte];
             }
-            $pagos = Pago::where('caja_id', $caja->id)->where('apertura_caja', 'No')->whereNull('fecha_anulacion')->get();
-            $efectivo = $pagos->where('tipo_pago', 'EFECTIVO');
-            $efectivoIngreso = $efectivo->where('estado', 'INGRESO')->sum('monto');
-            $efectivoSalida = $efectivo->where('estado', 'SALIDA')->sum('monto');
+            $pagos = $this->pagosTurno($caja);
+            $resumen = $this->resumenTurno($caja, $pagos);
             $ingresos = $pagos->where('estado', 'INGRESO');
             $ventas = $ingresos->whereNotNull('factura_id');
 
@@ -153,7 +191,7 @@ class CajaController extends Controller
             $caja->total_qr = $ingresos->where('tipo_pago', 'QR')->sum('monto');
             $caja->total_transferencia = $ingresos->whereIn('tipo_pago', ['TRANSFERENCIA', 'TARJETA'])->sum('monto');
             $caja->total_salida = $pagos->where('estado', 'SALIDA')->sum('monto');
-            $caja->saldo = round($caja->monto_cierre - ($caja->monto_apertura + $efectivoIngreso - $efectivoSalida), 2);
+            $caja->saldo = round($caja->monto_cierre - $resumen['efectivo_esperado'], 2);
             $caja->arqueo = $arqueo;
             $caja->estado = 'Cerrado';
             $caja->save();
@@ -166,9 +204,23 @@ class CajaController extends Controller
     {
         abort_unless($request->user()->rol_id == 1 || $caja->puntoVenta?->sucursal_id == $request->user()->puntoVenta?->sucursal_id, 403);
         abort_unless($caja->estado === 'Cerrado', 404);
-        $cajas = collect([$caja]);
+        return $this->pdfArqueos(collect([$caja]))->stream('arqueo-'.$caja->id.'.pdf');
+    }
 
-        return PDF::loadView('caja.pdf.generaPdfCaja', compact('cajas'))->setPaper('letter', 'landscape')->stream('arqueo-'.$caja->id.'.pdf');
+    private function pdfArqueos($cajas)
+    {
+        $pagosPorCaja = $this->consultaPagosTurno()->whereIn('caja_id', $cajas->pluck('id'))->get()->groupBy('caja_id');
+
+        $arqueos = $cajas->map(function (Caja $caja) use ($pagosPorCaja) {
+            $pagos = $pagosPorCaja->get($caja->id, collect());
+            $resumen = $this->resumenTurno($caja, $pagos);
+            $resumen['cobros_efectivo'] = $pagos->where('tipo_pago', 'EFECTIVO')
+                ->where('estado', 'INGRESO')->whereNotNull('factura_id')->sum('monto');
+
+            return ['caja' => $caja, 'resumenArqueo' => $resumen];
+        });
+
+        return PDF::loadView('caja.pdf.generaPdfCaja', compact('arqueos'))->setPaper('letter', 'portrait');
     }
 
     public function generaExcelCaja(Request $request){
@@ -338,7 +390,7 @@ class CajaController extends Controller
             $fecha_ini   = $request->input('fecha_ini');
             $fecha_fin   = $request->input('fecha_fin');
 
-            $query = Caja::query()->when($request->user()->rol_id != 1, fn ($query) => $query->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id))
+            $query = Caja::with(['usuario', 'puntoVenta.sucursal'])->where('estado', 'Cerrado')->when($request->user()->rol_id != 1, fn ($query) => $query->whereHas('puntoVenta', fn ($punto) => $punto->where('sucursal_id', $request->user()->puntoVenta?->sucursal_id))
             );
 
             if ($sucursal_id != null) {
@@ -348,18 +400,13 @@ class CajaController extends Controller
             }
 
             if ($fecha_ini != null && $fecha_fin != null) {
-                $query->where('created_at', '>=', $fecha_ini . ' 00:00:00')
-                    ->where('created_at', '<=', $fecha_fin . ' 23:59:59');
+                $query->where('fecha_cierre', '>=', $fecha_ini . ' 00:00:00')
+                    ->where('fecha_cierre', '<=', $fecha_fin . ' 23:59:59');
             }
 
             $cajas = $query->orderBy('id', 'desc')->get();
 
-             // Generar el PDF, configurando la orientación y el tamaño
-            $pdf = PDF::loadView('caja.pdf.generaPdfCaja', compact('cajas'))
-            ->setPaper('letter', 'landscape'); // 'letter' es tamaño carta, 'landscape' es horizontal
-
-            // Forzar la descarga del PDF con un nombre específico
-            return $pdf->download('reporte_cajas.pdf');
+            return $this->pdfArqueos($cajas)->download('arqueos_de_caja.pdf');
 
         }else{
             $data = Respuesta::error(null, "Error al obtener los datos");

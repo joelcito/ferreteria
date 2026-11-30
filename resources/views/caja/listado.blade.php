@@ -233,11 +233,17 @@
 @section('js')
     <script src="{{ asset('assets/plugins/custom/datatables/datatables.bundle.js') }}"></script>
     <script>
-        $(document).on('input', '.corte-arqueo', function () {
+        let efectivoEsperado = null;
+        const formatoCierre = new Intl.NumberFormat('es-BO', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+        function actualizarArqueo() {
             const total = [...document.querySelectorAll('.corte-arqueo')]
                 .reduce((suma, campo) => suma + Number(campo.dataset.corte) * Number(campo.value), 0);
             $('#monto_cierre').val((total / 100).toFixed(2));
-        });
+            const diferencia = efectivoEsperado === null ? '' : 'Diferencia: Bs ' + formatoCierre.format((total - efectivoEsperado) / 100);
+            $('#diferencia-cierre').text(diferencia);
+        }
+        $(document).on('input', '.corte-arqueo', actualizarArqueo);
 
         $.ajaxSetup({
             // definimos cabecera donde estarra el token y poder hacer nuestras operaciones de put,post...
@@ -306,7 +312,30 @@
         }
 
         function modalCerrarCaja() {
-            $('#modalCerrarCaja').modal('show')
+            const caja = $('#caja_id_cierre').val();
+            const guardar = $('#boton_cerrar_caja').prop('disabled', true);
+            const estado = $('#estado-resumen-cierre').text('Cargando movimientos del turno…');
+            $('#resumen-cierre').addClass('d-none');
+            efectivoEsperado = null;
+            actualizarArqueo();
+            $('#modalCerrarCaja').modal('show');
+
+            $.get(@json(url('caja/resumen-cierre')) + '/' + caja)
+                .done(resumen => {
+                    for (const [medio, montos] of Object.entries(resumen.medios)) {
+                        const fila = $('[data-medio-cierre="' + medio + '"]');
+                        fila.find('td').eq(0).text('Bs ' + formatoCierre.format(montos.ingreso));
+                        fila.find('td').eq(1).text('Bs ' + formatoCierre.format(montos.egreso));
+                    }
+                    efectivoEsperado = Math.round(Number(resumen.efectivo_esperado) * 100);
+                    $('#fondo-cierre').text('Bs ' + formatoCierre.format(resumen.fondo));
+                    $('#efectivo-esperado-cierre').text('Bs ' + formatoCierre.format(resumen.efectivo_esperado));
+                    actualizarArqueo();
+                    $('#resumen-cierre').removeClass('d-none');
+                    estado.empty();
+                    guardar.prop('disabled', false);
+                })
+                .fail(xhr => estado.text(xhr.responseJSON?.message || 'No se pudo consultar el turno. Cierra el formulario y vuelve a abrirlo.'));
         }
 
         function guardarCerrarCaja() {

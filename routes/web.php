@@ -251,6 +251,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/listado', [CajaController::class, 'listado'])->name('caja.listado');
             Route::post('/ajaxListado', [CajaController::class, 'ajaxListado']);
             Route::post('/guardarAperturaCaja', [CajaController::class, 'guardarAperturaCaja']);
+            Route::get('/resumen-cierre/{caja}', [CajaController::class, 'resumenCierre'])->name('caja.resumenCierre');
             Route::post('/guardarCerrarCaja', [CajaController::class, 'guardarCerrarCaja']);
             Route::post('/generaExcelCaja', [CajaController::class, 'generaExcelCaja']);
             Route::post('/generaPdfCaja', [CajaController::class, 'generaPdfCaja']);

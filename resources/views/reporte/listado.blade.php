@@ -179,6 +179,16 @@
                                         <label class="col-md-2">Hasta
                                             <input type="date" name="k_hasta" class="form-control" value="{{ request('k_hasta') }}">
                                         </label>
+                                        <div class="col-12 d-flex flex-wrap gap-4">
+                                            <label class="form-check">
+                                                <input type="checkbox" class="form-check-input" name="k_agrupado" value="1" @checked(request()->boolean('k_agrupado'))>
+                                                <span class="form-check-label">Agrupado por día y sucursal</span>
+                                            </label>
+                                            <label class="form-check">
+                                                <input type="checkbox" class="form-check-input" name="k_saldo_anterior" value="1" @checked(request()->boolean('k_saldo_anterior'))>
+                                                <span class="form-check-label">Mostrar saldo anterior</span>
+                                            </label>
+                                        </div>
                                         <div class="col-12 d-flex gap-2">
                                             <button type="submit" class="btn btn-primary">Consultar movimientos</button>
                                             <button type="submit" name="_token" value="{{ csrf_token() }}" formmethod="POST"
@@ -187,7 +197,7 @@
                                         </div>
                                     </div>
                                 </form>
-                                @if ($errors->hasAny(['k_producto_id', 'k_sucursal_id', 'k_desde', 'k_hasta']))
+                                @if ($errors->hasAny(['k_producto_id', 'k_sucursal_id', 'k_desde', 'k_hasta', 'k_agrupado', 'k_saldo_anterior']))
                                     <div class="alert alert-danger">{{ $errors->first() }}</div>
                                 @endif
                                 @if ($kardex)

@@ -16,6 +16,23 @@
                     </div>
                 </div>
             </div>
+            <div id="estado-resumen-cierre" role="status"></div>
+            <div id="resumen-cierre" class="d-none">
+                <table class="table table-sm table-row-bordered">
+                    <thead><tr><th>Medio de pago</th><th class="text-end">Ingresos</th><th class="text-end">Salidas</th></tr></thead>
+                    <tbody>
+                        <tr data-medio-cierre="EFECTIVO"><th scope="row">Efectivo</th><td class="text-end"></td><td class="text-end"></td></tr>
+                        <tr data-medio-cierre="QR"><th scope="row">QR</th><td class="text-end"></td><td class="text-end"></td></tr>
+                        <tr data-medio-cierre="TRANSFERENCIA"><th scope="row">Transferencia</th><td class="text-end"></td><td class="text-end"></td></tr>
+                        <tr data-medio-cierre="TARJETA"><th scope="row">Tarjeta</th><td class="text-end"></td><td class="text-end"></td></tr>
+                    </tbody>
+                </table>
+                <div class="alert alert-light-primary d-flex flex-wrap justify-content-between gap-2">
+                    <span>Fondo de apertura <strong id="fondo-cierre"></strong></span>
+                    <span>Efectivo esperado <strong id="efectivo-esperado-cierre"></strong></span>
+                </div>
+            </div>
+            <h4 class="mt-4">Conteo de efectivo por corte</h4>
             <div class="row g-2 mt-3">
                 @foreach (\App\Models\Caja::CORTES as $corte)
                     <label class="col-4">Bs {{ number_format($corte / 100, 2) }}
@@ -27,8 +44,9 @@
             <div class="row mt-3">
                 <div class="col-md-4">
                     <div class="fv-row mb-7">
-                        <label class="required fw-semibold fs-6 mb-2">Monto Efectivo</label>
+                        <label class="required fw-semibold fs-6 mb-2">Efectivo contado</label>
                         <input type="number" class="form-control form-control-sm" id="monto_cierre" min="0" step="0.01" value="0" readonly>
+                        <div id="diferencia-cierre" class="form-text" aria-live="polite"></div>
                     </div>
                 </div>
                 <div class="col-md-8">
