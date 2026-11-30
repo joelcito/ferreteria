@@ -237,7 +237,7 @@
                         <div class="menu-item px-5">
                             <form method="POST" action="{{ route('logout') }}">
                                 @csrf
-                                <a href="route('logout')" onclick="event.preventDefault(); this.closest('form').submit();" class="menu-link px-5">CERRAR SESSION</a>
+                                <a href="route('logout')" onclick="event.preventDefault(); this.closest('form').requestSubmit();" class="menu-link px-5">CERRAR SESSION</a>
                             </form>
                         </div>
                         <!--end::Menu item-->

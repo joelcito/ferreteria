@@ -26,5 +26,6 @@
                 {{ $slot }}
             </div>
         </div>
+        <script src="{{ asset('assets/js/ajaxGlobal.js') }}?v={{ filemtime(public_path('assets/js/ajaxGlobal.js')) }}"></script>
     </body>
 </html>

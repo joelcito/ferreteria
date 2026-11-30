@@ -142,7 +142,7 @@
 		<!--begin::Global Javascript Bundle(mandatory for all pages)-->
 		<script src="{{ asset('assets/plugins/global/plugins.bundle.js') }}"></script>
 		<script src="{{ asset('assets/js/scripts.bundle.js') }}"></script>
-        <script src="{{ asset('assets/js/ajaxGlobal.js') }}"></script>
+        <script src="{{ asset('assets/js/ajaxGlobal.js') }}?v={{ filemtime(public_path('assets/js/ajaxGlobal.js')) }}"></script>
 		@section('js')
         @show
         @section('formularioBusquedaJs')
