@@ -33,7 +33,7 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', function () {
-    return view('dashboard');
+    return view('home');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
@@ -277,7 +277,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/importarServiciosProductosExcel', [ProductoController::class, 'importarServiciosProductosExcel'])->name('producto.importarServiciosProductosExcel');
 
 
-            Route::get('/busqueda', [ProductoController::class, 'busqueda'])->name('producto.busqueda');
+            Route::get('/busqueda', [ProductoControlle]r::class, 'busqueda'])->name('producto.busqueda');
             Route::post('/ajaxListadoBusqueda', [ProductoController::class, 'ajaxListadoBusqueda'])->name('producto.ajaxListadoBusqueda');
             Route::post('/datosProductoLote', [ProductoController::class, 'datosProductoLote'])->name('producto.datosProductoLote');
             Route::post('/guardarProductoLote', [ProductoController::class, 'guardarProductoLote'])->name('producto.guardarProductoLote');
