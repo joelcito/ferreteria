@@ -277,7 +277,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/importarServiciosProductosExcel', [ProductoController::class, 'importarServiciosProductosExcel'])->name('producto.importarServiciosProductosExcel');
 
 
-            Route::get('/busqueda', [ProductoController]::class, 'busqueda'])->name('producto.busqueda');
+            Route::get('/busqueda', [ProductoController::class, 'busqueda'])->name('producto.busqueda');
             Route::post('/ajaxListadoBusqueda', [ProductoController::class, 'ajaxListadoBusqueda'])->name('producto.ajaxListadoBusqueda');
             Route::post('/datosProductoLote', [ProductoController::class, 'datosProductoLote'])->name('producto.datosProductoLote');
             Route::post('/guardarProductoLote', [ProductoController::class, 'guardarProductoLote'])->name('producto.guardarProductoLote');
