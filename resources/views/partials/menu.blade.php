@@ -20,7 +20,7 @@
                 <!--end:Menu item-->
                 @rol(1,3,6){{-- ADMIN, TECNICO, COLABORADOR --}}
                     <div data-kt-menu-trigger="click"
-                    class="menu-item menu-accordion {{ Request::is('usuario/*', 'rol/*', 'sucursal/*', 'puntoVenta/*', 'categoria/*', 'producto/listado', 'cliente/*', 'urlApiServicio/*', 'transferencia/*', 'nit/*', 'qr/*', 'proveedor/*') ? 'show' : '' }}">
+                    class="menu-item menu-accordion {{ Request::is('usuario/*', 'rol/*', 'sucursal/*', 'puntoVenta/*', 'categoria/*', 'cliente/*', 'urlApiServicio/*', 'nit/*', 'qr/*', 'proveedor/*') ? 'show' : '' }}">
                         <!--begin:Menu link-->
                         <span class="menu-link">
                             <span class="menu-icon">
@@ -32,7 +32,7 @@
                         <!--end:Menu link-->
                         <div class="menu-sub menu-sub-accordion">
                             @rol(1){{-- ADMIN --}}
-                                <div class="menu-item">
+                                {{-- <div class="menu-item">
                                     <a class="menu-link {{ Route::currentRouteName() == 'qr.listado' ? 'active' : '' }}"
                                         href="{{ route('qr.listado') }}">
                                         <span class="menu-bullet">
@@ -40,7 +40,7 @@
                                         </span>
                                         <span class="menu-title text-white">Meto Pago / QR - Tar - Efe</span>
                                     </a>
-                                </div>
+                                </div> --}}
                                 <div class="menu-item">
                                     <a class="menu-link {{ Route::currentRouteName() == 'rol.listado' ? 'active' : '' }}"
                                         href="{{ route('rol.listado') }}">
@@ -59,7 +59,7 @@
                                         <span class="menu-title text-white">Usuarios</span>
                                     </a>
                                 </div>
-                                <div class="menu-item">
+                                {{-- <div class="menu-item">
                                     <a class="menu-link {{ Request::is('nit/*') ? 'active' : '' }}"
                                         href="{{ route('nit.listado') }}">
                                         <span class="menu-bullet">
@@ -67,7 +67,7 @@
                                         </span>
                                         <span class="menu-title text-white">Nit's</span>
                                     </a>
-                                </div>
+                                </div> --}}
                                 <div class="menu-item">
                                     <a class="menu-link {{ Route::currentRouteName() == 'proveedor.listado' ? 'active' : '' }}"
                                         href="{{ route('proveedor.listado') }}">
@@ -103,7 +103,7 @@
                                         <span class="menu-title text-white">Categorias</span>
                                     </a>
                                 </div>
-                                <div class="menu-item">
+                                {{-- <div class="menu-item">
                                     <a class="menu-link {{ Route::currentRouteName() == 'urlApiServicio.listado' ? 'active' : '' }}"
                                         href="{{ route('urlApiServicio.listado') }}">
                                         <span class="menu-bullet">
@@ -111,9 +111,9 @@
                                         </span>
                                         <span class="menu-title text-white">Url Api Servicios</span>
                                     </a>
-                                </div>
+                                </div> --}}
                             @endrol
-                            <div class="menu-item">
+                            {{-- <div class="menu-item">
                                 <a class="menu-link {{ Route::currentRouteName() == 'pago.listadoDeuda' ? 'active' : '' }}"
                                     href="{{ route('pago.listadoDeuda') }}">
                                     <span class="menu-bullet">
@@ -121,7 +121,7 @@
                                     </span>
                                     <span class="menu-title text-white">Cuentas por Cobrar</span>
                                 </a>
-                            </div>
+                            </div> --}}
                         </div>
                     </div>
                 @endrol
@@ -239,7 +239,7 @@
                                     <span class="menu-title text-white">Listado Cotizaciones</span>
                                 </a>
                             </div>
-                            <div class="menu-item">
+                            {{-- <div class="menu-item">
                                 <a class="menu-link {{ Route::currentRouteName() == 'producto.busqueda' ? 'active' : '' }}"
                                     href="{{ route('producto.busqueda') }}">
                                     <span class="menu-bullet">
@@ -247,7 +247,7 @@
                                     </span>
                                     <span class="menu-title text-white">Busqueda Prod.</span>
                                 </a>
-                            </div>
+                            </div> --}}
                         </div>
                     </div>
 
@@ -313,7 +313,7 @@
                         </div>
                     </div>
                 @endrol
-                @rol(1,2,3,6){{-- ADMIN, VENDEDOR, TECNICO, COLABORADOR --}}
+                {{-- @rol(1,2,3,6)ADMIN, VENDEDOR, TECNICO, COLABORADOR
                     <div class="menu-item">
                         <a class="menu-link {{ Request::is('garantia/*') ? 'active' : '' }}"
                             href="{{ route('garantia.listado') }}">
@@ -323,7 +323,7 @@
                             <span class="menu-title text-white">Garantias y Soporte Tecnico</span>
                         </a>
                     </div>
-                @endrol
+                @endrol --}}
                 @rol(1,3){{-- ADMIN, TECNICO --}}
                     <div class="menu-item">
                         <a class="menu-link {{ Route::currentRouteName() == 'producto.busqueda' ? 'active' : '' }}"

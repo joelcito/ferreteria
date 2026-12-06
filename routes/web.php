@@ -281,6 +281,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/ajaxListadoBusqueda', [ProductoController::class, 'ajaxListadoBusqueda'])->name('producto.ajaxListadoBusqueda');
             Route::post('/datosProductoLote', [ProductoController::class, 'datosProductoLote'])->name('producto.datosProductoLote');
             Route::post('/guardarProductoLote', [ProductoController::class, 'guardarProductoLote'])->name('producto.guardarProductoLote');
+
+            Route::get('/migracionProducto', [ProductoController::class, 'migracionProducto'])->name('producto.migracionProducto');
+
         });
         // PRODUCTO IMPORTACION
     });

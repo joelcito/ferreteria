@@ -900,4 +900,102 @@ class ProductoController extends Controller
 
     }
 
+    public function migracionProducto(Request $request){
+        $path = public_path('assets/migration/PARA_MIGRACION_SIST_NUEVO.xlsx');
+
+        $spreadsheet = IOFactory::load($path);
+        $hoja        = $spreadsheet->getSheet(0);
+        $data        = $hoja->toArray();
+        $usuario = Auth::user();
+
+        $productos = [];
+
+        foreach ($data as $index => $row) {
+
+            // Saltar encabezado
+            if ($index == 0) continue;
+
+            // Saltar filas vacías
+            if (empty(trim((string) $row[0]))) continue;
+
+            $codigo_producto     = trim((string) $row[0]);
+            $nombre_producto     = trim((string) $row[1]);
+            $unidad_medidaNombre = trim((string) $row[2]);
+            $pais_origen         = trim((string) $row[3]);
+            $precio_compra       = $row[4];
+            $precio_a            = $row[5];
+            $precio_b            = $row[6];
+            $precio_c            = $row[7];
+            $familia             = trim((string) $row[8]);
+            $categoriaNombre     = trim((string) $row[9]);
+
+            // VERIFICAMOS SI EXISTE LA UNIDAD DE MEDIDA
+            $unidadMedida = UnidadMedida::where('descripcion',$unidad_medidaNombre)->first();
+            if(is_null($unidadMedida)){
+                $unidadMedida                     = new UnidadMedida();
+                $unidadMedida->usuario_creador_id = $usuario->id;
+                $unidadMedida->descripcion        = $unidad_medidaNombre;
+                $unidadMedida->save();
+            }
+
+            // AHORA VERIFICAMOS LA CATEGORIA
+            $categoria = Categoria::where('nombre', $categoriaNombre)->first();
+            if(is_null($categoria)){
+                $categoria                     = new Categoria();
+                $categoria->usuario_creador_id = $usuario->id;
+                $categoria->nombre             = $categoriaNombre;
+                $categoria->save();
+            }
+
+            $producto                     = new Producto();
+            $producto->usuario_creador_id = $usuario->id;
+            $producto->unidad_medida_id   = $unidadMedida->id;
+            $producto->categoria_id       = $categoria->id;
+            $producto->nombre             = $nombre_producto;
+            $producto->precio_compra      = $precio_compra;
+            $producto->precio_venta       = $precio_a;
+            $producto->minimo_stock       = 10;
+            $producto->estado_producto    = 'DISPONIBLE';
+            $producto->codigo             = $codigo_producto;
+            $producto->pais_origen        = $pais_origen;
+            $producto->precio_venta_b     = $precio_b;
+            $producto->precio_venta_c     = $precio_c;
+            $producto->familia            = $familia;
+            $producto->save();
+
+
+
+            // dd(
+            //     $codigo_producto,
+            //     $nombre_producto,
+            //     $unidad_medida,
+            //     $pais_origen,
+            //     $precio_compra,
+            //     $precio_a,
+            //     $precio_b,
+            //     $precio_c,
+            //     $familia,
+            //     $categoria
+            // );
+
+            $productos[] = [
+                'fila_excel'      => $index + 1,
+                'codigo_producto' => $codigo_producto,
+                'nombre_producto' => $nombre_producto,
+                'unidad_medida'   => $unidadMedida,
+                'pais_origen'     => $pais_origen,
+                'precio_compra'   => $precio_compra,
+                'precio_a'        => $precio_a,
+                'precio_b'        => $precio_b,
+                'precio_c'        => $precio_c,
+                'familia'         => $familia,
+                'categoria'       => $categoria,
+            ];
+        }
+
+        dd($productos);
+    }
+
 }
+
+
