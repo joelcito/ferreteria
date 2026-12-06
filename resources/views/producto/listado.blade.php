@@ -555,10 +555,10 @@
                                     <a class="btn btn-sm fw-bold btn-danger ml-5" onclick="modalStockMasivo()"><i class="fa fa-upload"></i>Registro Stock Masivo</a>
                                 </div> --}}
                                 @rol(1){{-- ADMIN --}}
-                                <div class="col-md-6">
+                                {{-- <div class="col-md-6">
                                     <a class="btn btn-sm fw-bold btn-success ml-5" onclick="modalProductoMasivo()"><i
                                             class="fa fa-upload"></i>Registro Masivo</a>
-                                </div>
+                                </div> --}}
                                 <div class="col-md-6">
                                     <a class="btn btn-sm fw-bold btn-primary" onclick="modalNuevoProducto()"><i
                                             class="fa fa-plus"></i>Nuevo Producto</a>
