@@ -66,7 +66,8 @@ return [
     */
 
     // 'timezone' => env('TIMEZONE','UTC'),
-    'timezone' => 'America/La_Paz',
+    // 'timezone' => 'America/La_Paz',
+    'timezone' => env('APP_TIMEZONE', 'America/La_Paz'),
 
     /*
     |--------------------------------------------------------------------------
