@@ -1,28 +1,28 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\NitController;
-use App\Http\Controllers\RolController;
 use App\Http\Controllers\CajaController;
-use App\Http\Controllers\HomeController;
-use App\Http\Controllers\PagoController;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers\CategoriaController;
 use App\Http\Controllers\ClienteController;
+use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\FacturaController;
+use App\Http\Controllers\GarantiaController;
+use App\Http\Controllers\HomeController;
+use App\Http\Controllers\NitController;
+use App\Http\Controllers\PagoController;
+use App\Http\Controllers\ProductoController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProveedorController;
+use App\Http\Controllers\PuntoVentaController;
 use App\Http\Controllers\QrBancoController;
 use App\Http\Controllers\ReporteController;
-use App\Http\Controllers\GarantiaController;
-use App\Http\Controllers\ProductoController;
-use App\Http\Controllers\SucursalController;
-use App\Http\Controllers\CategoriaController;
-use App\Http\Controllers\ProveedorController;
-use App\Http\Controllers\CotizacionController;
-use App\Http\Controllers\PuntoVentaController;
+use App\Http\Controllers\RolController;
+use App\Http\Controllers\SiatSincronizacionController;
 use App\Http\Controllers\SubCategoriaController;
+use App\Http\Controllers\SucursalController;
 use App\Http\Controllers\TransferenciaController;
 use App\Http\Controllers\UrlApiServicioController;
-use App\Http\Controllers\SiatSincronizacionController;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     // return view('welcome');
@@ -33,7 +33,7 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', function () {
-    return view('home');
+    return redirect()->route('home');
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
@@ -47,7 +47,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/ajaxProductoMasVendido', [HomeController::class, 'ajaxProductoMasVendido'])->name('home.ajaxProductoMasVendido');
     });
 
-    Route::middleware(['rol:1,6'])->group(function () { //ADMIN, COLABORADOR
+    Route::middleware(['rol:1,6'])->group(function () { // ADMIN, COLABORADOR
         // ROL
         Route::prefix('/rol')->group(function () {
             Route::get('/listado', [RolController::class, 'listado'])->name('rol.listado');
@@ -69,7 +69,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/guardarProveedor', [ProveedorController::class, 'guardarProveedor'])->name('proveedor.guardarProveedor');
             Route::post('/eliminarProveedor', [ProveedorController::class, 'eliminarProveedor'])->name('proveedor.eliminarProveedor');
         });
-        //USUARIO
+        // USUARIO
         Route::prefix('/usuario')->group(function () {
             Route::get('/listado', [UserController::class, 'listado'])->name('usuario.listado');
             Route::post('/ajaxListado', [UserController::class, 'ajaxListado'])->name('usuario.ajaxListado');
@@ -176,7 +176,7 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    Route::middleware(['rol:1,3,6'])->group(function () { //ADMIN, TECNICO, COLABORADOR
+    Route::middleware(['rol:1,3,6'])->group(function () { // ADMIN, TECNICO, COLABORADOR
         // REPORTE
         Route::prefix('/reporte')->group(function () {
             Route::get('/listado', [ReporteController::class, 'listado'])->name('reporte.listado');
@@ -189,7 +189,7 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-    Route::middleware(['rol:1,2,6'])->group(function () { //ADMIN, VENDEDOR, COLABORADOR
+    Route::middleware(['rol:1,2,6'])->group(function () { // ADMIN, VENDEDOR, COLABORADOR
         // CLIENTE
         Route::prefix('/cliente')->group(function () {
             Route::get('/listado', [ClienteController::class, 'listado'])->name('cliente.listado');
@@ -220,7 +220,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/reporteExcel', [FacturaController::class, 'reporteExcel']);
 
         });
-        //COTIZACION
+        // COTIZACION
         Route::prefix('/cotizacion')->group(function () {
             Route::get('/listado', [CotizacionController::class, 'listado'])->name('cotizacion.listado');
             Route::post('/ajaxListado', [CotizacionController::class, 'ajaxListado'])->name('cotizacion.ajaxListado');
@@ -230,7 +230,7 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware(['rol:1,CAJERO'])->group(function () {
-        //PAGO
+        // PAGO
         Route::prefix('/pago')->group(function () {
             Route::post('/guardarTipoIngresoSalida', [PagoController::class, 'guardarTipoIngresoSalida']);
             Route::get('/listado', [PagoController::class, 'listado'])->name('pago.listado');
@@ -258,7 +258,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/formularioEdicionCaja', [CajaController::class, 'formularioEdicionCaja'])->middleware('rol:1');
         });
     });
-    Route::middleware(['rol:1,2,3,6'])->group(function () { //ADMIN, TECNICO, COLABORADOR, VENDEDOR
+    Route::middleware(['rol:1,2,3,6'])->group(function () { // ADMIN, TECNICO, COLABORADOR, VENDEDOR
         // PRODUCTO
         Route::prefix('/producto')->group(function () {
             Route::get('/listado', [ProductoController::class, 'listado'])->name('producto.listado');
@@ -276,7 +276,6 @@ Route::middleware('auth')->group(function () {
             Route::post('/descargarFormatoImportarExcel', [ProductoController::class, 'descargarFormatoImportarExcel'])->name('producto.descargarFormatoImportarExcel');
             Route::post('/importarServiciosProductosExcel', [ProductoController::class, 'importarServiciosProductosExcel'])->name('producto.importarServiciosProductosExcel');
 
-
             Route::get('/busqueda', [ProductoController::class, 'busqueda'])->name('producto.busqueda');
             Route::post('/ajaxListadoBusqueda', [ProductoController::class, 'ajaxListadoBusqueda'])->name('producto.ajaxListadoBusqueda');
             Route::post('/datosProductoLote', [ProductoController::class, 'datosProductoLote'])->name('producto.datosProductoLote');
@@ -287,7 +286,7 @@ Route::middleware('auth')->group(function () {
         });
         // PRODUCTO IMPORTACION
     });
-    Route::middleware(['rol:1,2,3,6'])->group(function () { //ADMIN, VENDEDOR, TECNICO, COLABORADOR
+    Route::middleware(['rol:1,2,3,6'])->group(function () { // ADMIN, VENDEDOR, TECNICO, COLABORADOR
         // GARANTIA
         Route::prefix('/garantia')->group(function () {
             Route::get('/listado', [GarantiaController::class, 'listado'])->name('garantia.listado');
@@ -313,4 +312,4 @@ Route::middleware('auth')->group(function () {
     });
 });
 
-require __DIR__ . '/auth.php';
+require __DIR__.'/auth.php';
